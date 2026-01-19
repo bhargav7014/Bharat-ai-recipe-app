@@ -25,15 +25,15 @@ export default function Register({ navigation }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [showPass, setShowPass] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
+  const [showPass, setShowPass] = useState(false);;
   const [loading, setLoading] = useState(false);
 
   // EMAIL VALIDATION
   const validateEmail = (email) => {
-    return email.includes("@"); // simple and correct
+    return email.includes("@") && email.includes(".");
   };
 
+  const [showConfirm, setShowConfirm] = useState(false)
   // PASSWORD VALIDATION (Medium)
   const validatePassword = (password) => {
     const hasMin = password.length >= 8;
