@@ -1,13 +1,14 @@
 import React, { useEffect } from "react";
 import { View, ActivityIndicator } from "react-native";
-import { getUser } from "../storage/storage";
+import { getUserSession } from "../storage/storage";
+import { theme } from "../theme/theme";
 
 export default function AuthLoading({ navigation }) {
 
   useEffect(() => { check(); }, []);
 
   const check = async () => {
-    const saved = await getUser();
+    const saved = await getUserSession();
 
     if (saved && saved.token && saved.profile) {
       navigation.replace("Main");
@@ -21,9 +22,9 @@ export default function AuthLoading({ navigation }) {
       flex: 1,
       justifyContent: "center",
       alignItems: "center",
-      backgroundColor: "#F4F7FC"
+      backgroundColor: theme.colors.background
     }}>
-      <ActivityIndicator size="large" color="#5B37B7" />
+      <ActivityIndicator size="large" color={theme.colors.primary} />
     </View>
   );
 }

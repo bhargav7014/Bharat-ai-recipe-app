@@ -13,13 +13,9 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { API } from "../api/api";
-import { saveUser } from "../storage/storage";
-
-const PRIMARY_COLOR = "#00B8D4";
-const SECONDARY_COLOR = "#00838F";
-const TEXT_COLOR = "#333333";
-const PLACEHOLDER_COLOR = "#999999";
-const BACKGROUND_COLOR = "#E0F7FA";
+import { saveUserSession } from "../storage/storage";
+import { theme } from "../theme/theme";
+import { showError, showSuccess } from "../utils/errorHandler";
 
 export default function Register({ navigation }) {
   const [email, setEmail] = useState("");
@@ -44,25 +40,22 @@ export default function Register({ navigation }) {
 
   const register = async () => {
     if (!email || !password || !confirm) {
-      Alert.alert("Error", "Please fill all fields");
+      showError(null, "Please fill all fields");
       return;
     }
 
     if (!validateEmail(email)) {
-      Alert.alert("Invalid Email", "Email must contain '@' and a '.'");
+      showError(null, "Email must contain '@' and a '.'");
       return;
     }
 
     if (!validatePassword(password)) {
-      Alert.alert(
-        "Weak Password",
-        "Password must be at least 8 characters long, contain a number and a letter."
-      );
+      showError(null, "Password must be at least 8 characters long, contain a number and a letter.");
       return;
     }
 
     if (password !== confirm) {
-      Alert.alert("Password Error", "Passwords do not match");
+      showError(null, "Passwords do not match");
       return;
     }
 
@@ -75,21 +68,17 @@ export default function Register({ navigation }) {
         password,
       });
 
-      const { userId, mongoId } = res.data;
-
       // AUTO-LOGIN
       const loginRes = await API.post("/users/login", { email, password });
       const token = loginRes.data.token;
-
-      // SAVE TOKEN
-      await saveUser({ token });
 
       // ADD TOKEN TO API REQUESTS
       API.defaults.headers.common["Authorization"] = "Bearer " + token;
 
       // GET PROFILE
       const profileRes = await API.get("/users/me");
-      await saveUser({
+
+      await saveUserSession({
         token,
         profile: profileRes.data,
         userId: profileRes.data.userId,
@@ -98,18 +87,18 @@ export default function Register({ navigation }) {
       setLoading(false);
 
       // SUCCESS MESSAGE
-      Alert.alert("Success", "Registration successful!");
+      showSuccess("Registration successful!");
 
       navigation.replace("Main");
 
     } catch (err) {
       setLoading(false);
-      Alert.alert("Error", "Registration failed. Try different email.");
+      showError(err, "Registration failed. Try different email.");
     }
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: BACKGROUND_COLOR }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }}>
       <KeyboardAvoidingView
         style={styles.container}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -120,7 +109,7 @@ export default function Register({ navigation }) {
         <TextInput
           style={styles.input}
           placeholder="Email Address"
-          placeholderTextColor={PLACEHOLDER_COLOR}
+          placeholderTextColor={theme.colors.text.muted}
           onChangeText={setEmail}
           keyboardType="email-address"
           autoCapitalize="none"
@@ -130,7 +119,7 @@ export default function Register({ navigation }) {
           <TextInput
             style={[styles.input, styles.passwordInput]}
             placeholder="Password"
-            placeholderTextColor={PLACEHOLDER_COLOR}
+            placeholderTextColor={theme.colors.text.muted}
             secureTextEntry={!showPass}
             onChangeText={setPassword}
           />
@@ -141,7 +130,7 @@ export default function Register({ navigation }) {
             <Ionicons
               name={showPass ? "eye-outline" : "eye-off-outline"}
               size={24}
-              color={PLACEHOLDER_COLOR}
+              color={theme.colors.text.muted}
             />
           </TouchableOpacity>
         </View>
@@ -150,7 +139,7 @@ export default function Register({ navigation }) {
           <TextInput
             style={[styles.input, styles.passwordInput]}
             placeholder="Confirm Password"
-            placeholderTextColor={PLACEHOLDER_COLOR}
+            placeholderTextColor={theme.colors.text.muted}
             secureTextEntry={!showConfirm}
             onChangeText={setConfirm}
           />
@@ -161,7 +150,7 @@ export default function Register({ navigation }) {
             <Ionicons
               name={showConfirm ? "eye-outline" : "eye-off-outline"}
               size={24}
-              color={PLACEHOLDER_COLOR}
+              color={theme.colors.text.muted}
             />
           </TouchableOpacity>
         </View>
@@ -172,7 +161,10 @@ export default function Register({ navigation }) {
           disabled={loading}
         >
           {loading ? (
-            <ActivityIndicator color="#fff" />
+            <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center" }}>
+              <ActivityIndicator color={theme.colors.card} />
+              <Text style={[styles.buttonText, { marginLeft: theme.spacing.sm }]}>Signing you up...</Text>
+            </View>
           ) : (
             <Text style={styles.buttonText}>Register</Text>
           )}
@@ -194,30 +186,31 @@ export default function Register({ navigation }) {
 
 // --- STYLES ---
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 30, justifyContent: "center" },
-  title: { fontSize: 32, fontWeight: "800", color: PRIMARY_COLOR },
-  subtitle: { fontSize: 16, color: SECONDARY_COLOR, marginBottom: 40 },
+  container: { flex: 1, padding: theme.spacing.xl, justifyContent: "center", backgroundColor: theme.colors.background },
+  title: { fontSize: theme.typography.fontSizes.xxl, fontWeight: theme.typography.fontWeights.heavy, color: theme.colors.primary, marginBottom: theme.spacing.sm },
+  subtitle: { fontSize: theme.typography.fontSizes.md, color: theme.colors.secondary, marginBottom: theme.spacing.xxl },
   input: {
-    backgroundColor: "#fff",
-    padding: 18,
-    borderRadius: 12,
-    marginVertical: 10,
+    backgroundColor: theme.colors.card,
+    padding: theme.spacing.lg,
+    borderRadius: theme.borderRadius.lg,
+    marginVertical: theme.spacing.sm,
     borderWidth: 1,
-    borderColor: PRIMARY_COLOR + "40",
-    fontSize: 16,
+    borderColor: theme.colors.border,
+    fontSize: theme.typography.fontSizes.md,
+    color: theme.colors.text.primary,
   },
   passwordRow: { flexDirection: "row", alignItems: "center", position: "relative" },
   passwordInput: { flex: 1, marginVertical: 0 },
-  eyeButton: { position: "absolute", right: 18, padding: 5 },
+  eyeButton: { position: "absolute", right: 18, padding: 5, zIndex: 1 },
   button: {
-    backgroundColor: PRIMARY_COLOR,
-    padding: 18,
-    borderRadius: 12,
-    marginTop: 30,
+    backgroundColor: theme.colors.primary,
+    padding: theme.spacing.lg,
+    borderRadius: theme.borderRadius.lg,
+    marginTop: theme.spacing.xl,
     elevation: 8,
   },
-  buttonText: { color: "#fff", textAlign: "center", fontSize: 18, fontWeight: "700" },
-  loginLink: { marginTop: 40, alignSelf: "center" },
-  loginText: { fontSize: 14, color: TEXT_COLOR },
-  loginLinkText: { fontWeight: "bold", color: SECONDARY_COLOR },
+  buttonText: { color: theme.colors.card, textAlign: "center", fontSize: theme.typography.fontSizes.lg, fontWeight: theme.typography.fontWeights.bold },
+  loginLink: { marginTop: theme.spacing.xxl, alignSelf: "center" },
+  loginText: { fontSize: theme.typography.fontSizes.sm, color: theme.colors.text.primary },
+  loginLinkText: { fontWeight: "bold", color: theme.colors.secondary },
 });

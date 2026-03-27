@@ -1,31 +1,31 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-// USER
-export const saveUser = async (newData) => {
+// USER SESSION
+export const saveUserSession = async (newData) => {
   try {
-    const existing = await getUser();
+    const existing = await getUserSession();
     const merged = { ...existing, ...newData };
-    await AsyncStorage.setItem("user", JSON.stringify(merged));
+    await AsyncStorage.setItem("user_session", JSON.stringify(merged));
   } catch (e) {
-    console.log("saveUser error", e);
+    console.log("saveUserSession error", e);
   }
 };
 
-export const getUser = async () => {
+export const getUserSession = async () => {
   try {
-    const json = await AsyncStorage.getItem("user");
+    const json = await AsyncStorage.getItem("user_session");
     return json ? JSON.parse(json) : null;
   } catch (e) {
-    console.log("getUser error", e);
+    console.log("getUserSession error", e);
     return null;
   }
 };
 
-export const removeUser = async () => {
+export const clearUserSession = async () => {
   try {
-    await AsyncStorage.removeItem("user");
+    await AsyncStorage.removeItem("user_session");
   } catch (e) {
-    console.log("removeUser error", e);
+    console.log("clearUserSession error", e);
   }
 };
 
@@ -54,9 +54,9 @@ export const getChatHistory = async (userId) => {
 };
 
 export const clearChatHistory = async (userId) => {
-  try { 
-    if (userId) 
-      await AsyncStorage.removeItem(`chat_${userId}`); 
+  try {
+    if (userId)
+      await AsyncStorage.removeItem(`chat_${userId}`);
   } catch (e) { console.log(e); }
 };
 

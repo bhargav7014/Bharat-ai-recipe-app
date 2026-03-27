@@ -1,51 +1,45 @@
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-
-// --- UI Constants ---
-const PRIMARY_COLOR = "#00B8D4"; // Cyan/Teal (Highlight bar & filled heart)
-const TEXT_COLOR = "#333333";
-const ACCENT_COLOR = "#FF6347"; // Tomato Red (Time badge)
-const SUBTLE_TEXT_COLOR = "#777777";
-const FAVORITE_COLOR = PRIMARY_COLOR; // Use PRIMARY_COLOR for the heart
+import { theme } from "../theme/theme";
 
 // This component now needs two new props:
 // 1. isFavorite: boolean to determine the icon state.
 // 2. onToggleFavorite: function to call when the heart is pressed.
 export default function RecipeCard({ item, onPress, isFavorite, onToggleFavorite }) {
-  
+
   // New handler to stop propagation
   const handleFavoritePress = (e) => {
     // 1. Stop the main card's onPress event from firing (prevents navigation)
-    e.stopPropagation(); 
+    e.stopPropagation();
     // 2. Execute the toggle logic
-    onToggleFavorite(item.id); 
+    onToggleFavorite(item.id);
   };
 
   return (
-    <TouchableOpacity 
-      style={styles.card} 
+    <TouchableOpacity
+      style={styles.card}
       onPress={onPress}
       // Added accessibility label for the main card action
       accessibilityLabel={`View details for ${item.name}`}
     >
-      
+
       {/* 💖 Favorite Button */}
-      <TouchableOpacity 
-        style={styles.favoriteButton} 
+      <TouchableOpacity
+        style={styles.favoriteButton}
         onPress={handleFavoritePress} // Using the new handler
         // Added accessibility label for the favorite action
         accessibilityLabel={isFavorite ? "Remove from favorites" : "Add to favorites"}
       >
-        <Ionicons 
-          name={isFavorite ? "heart" : "heart-outline"} 
-          size={24} 
-          color={isFavorite ? FAVORITE_COLOR : SUBTLE_TEXT_COLOR} 
+        <Ionicons
+          name={isFavorite ? "heart" : "heart-outline"}
+          size={24}
+          color={isFavorite ? theme.colors.heart : theme.colors.text.muted}
         />
       </TouchableOpacity>
-      
+
       <View>
         <Text style={styles.title}>{item.name}</Text>
-        
+
         {/* Cuisine & Region Row */}
         <View style={styles.infoRow}>
           <Text style={styles.subtitle}>{item.cuisine}</Text>
@@ -55,7 +49,7 @@ export default function RecipeCard({ item, onPress, isFavorite, onToggleFavorite
 
         {/* Time Badge */}
         <View style={styles.timeBadge}>
-          <Ionicons name="time-outline" size={16} color={ACCENT_COLOR} />
+          <Ionicons name="time-outline" size={16} color={theme.colors.secondary} />
           <Text style={styles.timeText}>{item.time}</Text>
         </View>
       </View>
@@ -63,35 +57,31 @@ export default function RecipeCard({ item, onPress, isFavorite, onToggleFavorite
   );
 }
 
-// --- UPDATED STYLES (No changes needed here) ---
+// --- UPDATED STYLES ---
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#fff",
-    padding: 20, 
-    borderRadius: 16, 
-    marginHorizontal: 15,
-    marginVertical: 10,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08, 
-    shadowRadius: 10,
-    elevation: 5,
-    borderLeftWidth: 5, 
-    borderLeftColor: PRIMARY_COLOR,
+    backgroundColor: theme.colors.card,
+    padding: theme.spacing.lg,
+    borderRadius: theme.borderRadius.xl,
+    marginHorizontal: theme.spacing.md,
+    marginVertical: theme.spacing.sm,
+    ...theme.shadows.card,
+    borderLeftWidth: 5,
+    borderLeftColor: theme.colors.primary,
   },
   favoriteButton: {
     position: 'absolute',
     top: 15,
     right: 15,
-    zIndex: 10, 
+    zIndex: 10,
     padding: 5,
   },
   title: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: TEXT_COLOR,
-    marginBottom: 8,
-    marginRight: 40, 
+    fontSize: theme.typography.fontSizes.xl,
+    fontWeight: theme.typography.fontWeights.bold,
+    color: theme.colors.text.primary,
+    marginBottom: theme.spacing.sm,
+    marginRight: 40,
   },
   infoRow: {
     flexDirection: 'row',
@@ -99,30 +89,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   subtitle: {
-    fontSize: 14,
-    color: SUBTLE_TEXT_COLOR,
-    fontWeight: '500',
+    fontSize: theme.typography.fontSizes.sm,
+    color: theme.colors.text.secondary,
+    fontWeight: theme.typography.fontWeights.medium,
   },
   dot: {
-    fontSize: 18,
-    color: SUBTLE_TEXT_COLOR,
-    marginHorizontal: 8,
-    marginTop: -4, 
+    fontSize: theme.typography.fontSizes.lg,
+    color: theme.colors.text.secondary,
+    marginHorizontal: theme.spacing.sm,
+    marginTop: -4,
   },
   timeBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start', 
-    backgroundColor: ACCENT_COLOR + '10', 
+    alignSelf: 'flex-start',
+    backgroundColor: theme.colors.secondary + '1A',
     paddingVertical: 4,
     paddingHorizontal: 10,
-    borderRadius: 8,
+    borderRadius: theme.borderRadius.md,
     marginTop: 5,
   },
   timeText: {
     marginLeft: 6,
-    fontWeight: "600",
-    color: ACCENT_COLOR,
-    fontSize: 14,
+    fontWeight: theme.typography.fontWeights.bold,
+    color: theme.colors.secondary,
+    fontSize: theme.typography.fontSizes.sm,
   },
 });

@@ -1,5 +1,6 @@
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
+import { theme } from "../theme/theme";
 
 import Home from "../screens/Home";
 import GenerateRecipe from "../screens/GenerateRecipe";
@@ -12,6 +13,9 @@ export default function TabsNavigator() {
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
+        tabBarActiveTintColor: theme.colors.tabBarActive,
+        tabBarInactiveTintColor: theme.colors.tabBarInactive,
+        tabBarStyle: { backgroundColor: theme.colors.tabBar },
         tabBarIcon: ({ color, size }) => {
           let iconName;
 

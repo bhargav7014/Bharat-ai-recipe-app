@@ -1,24 +1,18 @@
 import { useEffect, useState } from "react";
-import { 
-  View, 
-  Text, 
-  ScrollView, 
-  ActivityIndicator, 
-  StyleSheet, 
+import {
+  View,
+  Text,
+  ScrollView,
+  ActivityIndicator,
+  StyleSheet,
   Platform,
   SafeAreaView // 👈 IMPORTED SAFEVIEW
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons"; 
-import { API } from "../api/api"; 
+import { Ionicons } from "@expo/vector-icons";
+import { API } from "../api/api";
 import { StatusBar } from "react-native";
-
-
-// --- UI Constants ---
-const PRIMARY_COLOR = "#FF6347"; 
-const ACCENT_COLOR = "#4682B4"; 
-const BACKGROUND_COLOR = "#F9F9F9"; 
-const TEXT_COLOR = "#333333";
-const SUBTLE_TEXT_COLOR = "#777777";
+import { theme } from "../theme/theme";
+import { showError } from "../utils/errorHandler";
 
 export default function RecipeDetails({ route }) {
   const { recipeId } = route.params;
@@ -32,7 +26,7 @@ export default function RecipeDetails({ route }) {
       setLoading(false);
     } catch (err) {
       setLoading(false);
-      alert("Failed to load recipe details");
+      showError(err, "Failed to load recipe details");
     }
   };
 
@@ -43,9 +37,9 @@ export default function RecipeDetails({ route }) {
   if (loading) {
     return (
       // Apply SafeAreaView to the loading state too
-      <SafeAreaView style={styles.safeArea}> 
+      <SafeAreaView style={styles.safeArea}>
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+          <ActivityIndicator size="large" color={theme.colors.primary} />
         </View>
       </SafeAreaView>
     );
@@ -56,7 +50,7 @@ export default function RecipeDetails({ route }) {
       // Apply SafeAreaView to the "No recipe found" state
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.center}>
-          <Text style={{ color: TEXT_COLOR }}>No recipe found</Text>
+          <Text style={{ color: theme.colors.text.primary, fontSize: theme.typography.fontSizes.md }}>No recipe found</Text>
         </View>
       </SafeAreaView>
     );
@@ -70,13 +64,13 @@ export default function RecipeDetails({ route }) {
         <View style={styles.header}>
           <Text style={styles.name}>{recipe.name}</Text>
           <View style={styles.infoRow}>
-            <Ionicons name="location-outline" size={16} color={SUBTLE_TEXT_COLOR} />
+            <Ionicons name="location-outline" size={16} color={theme.colors.text.secondary} />
             <Text style={styles.subTitle}>{recipe.region}</Text>
             <Text style={styles.separator}>•</Text>
-            <Ionicons name="restaurant-outline" size={16} color={SUBTLE_TEXT_COLOR} />
+            <Ionicons name="restaurant-outline" size={16} color={theme.colors.text.secondary} />
             <Text style={styles.subTitle}>{recipe.cuisine}</Text>
             <Text style={styles.separator}>•</Text>
-            <Ionicons name="time-outline" size={16} color={SUBTLE_TEXT_COLOR} />
+            <Ionicons name="time-outline" size={16} color={theme.colors.text.secondary} />
             <Text style={styles.subTitle}>{recipe.time}</Text>
           </View>
         </View>
@@ -86,7 +80,7 @@ export default function RecipeDetails({ route }) {
           <Text style={styles.sectionTitle}>Ingredients</Text>
           {recipe.ingredients.map((i, index) => (
             <View key={index} style={styles.listItem}>
-              <Ionicons name="ellipse" size={5} color={PRIMARY_COLOR} style={styles.bullet} />
+              <Ionicons name="ellipse" size={5} color={theme.colors.primary} style={styles.bullet} />
               <Text style={styles.ingredientText}>
                 **{i.name}** — {i.quantity}
               </Text>
@@ -125,35 +119,32 @@ export default function RecipeDetails({ route }) {
 
 // --- UPDATED STYLES ---
 const styles = StyleSheet.create({
-  // 👈 NEW STYLES FOR SAFEVIEW
   safeArea: {
-  flex: 1,
-  backgroundColor: BACKGROUND_COLOR,
-  paddingTop: Platform.OS === "android" ? StatusBar.currentHeight : 0,
-},
-
+    flex: 1,
+    backgroundColor: theme.colors.background,
+    paddingTop: Platform.OS === "android" ? StatusBar.currentHeight : 0,
+  },
   container: {
     flex: 1,
-    // Removed paddingHorizontal from container since the inner elements already have padding/margin
-    backgroundColor: BACKGROUND_COLOR, 
-    paddingHorizontal: 20, // Keep padding inside the ScrollView
+    backgroundColor: theme.colors.background,
+    paddingHorizontal: theme.spacing.lg,
   },
   center: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: BACKGROUND_COLOR,
+    backgroundColor: theme.colors.background,
   },
   header: {
-    paddingVertical: 20,
+    paddingVertical: theme.spacing.lg,
     borderBottomWidth: 1,
-    borderBottomColor: '#EDEDED',
+    borderBottomColor: theme.colors.border,
   },
   name: {
-    fontSize: 32,
-    fontWeight: "800",
-    color: PRIMARY_COLOR,
-    marginBottom: 8,
+    fontSize: theme.typography.fontSizes.xxl,
+    fontWeight: theme.typography.fontWeights.heavy,
+    color: theme.colors.primary,
+    marginBottom: theme.spacing.sm,
     lineHeight: 38,
   },
   infoRow: {
@@ -161,67 +152,67 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   subTitle: {
-    fontSize: 14,
-    color: SUBTLE_TEXT_COLOR,
-    marginLeft: 4,
-    marginRight: 8,
+    fontSize: theme.typography.fontSizes.sm,
+    color: theme.colors.text.secondary,
+    marginLeft: theme.spacing.xs,
+    marginRight: theme.spacing.sm,
   },
   separator: {
-    fontSize: 14,
-    color: SUBTLE_TEXT_COLOR,
-    marginHorizontal: 8,
+    fontSize: theme.typography.fontSizes.sm,
+    color: theme.colors.text.secondary,
+    marginHorizontal: theme.spacing.sm,
   },
   sectionCard: {
-    paddingVertical: 15,
+    paddingVertical: theme.spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: '#EDEDED',
+    borderBottomColor: theme.colors.border,
   },
   sectionTitle: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: TEXT_COLOR,
-    marginBottom: 15,
+    fontSize: theme.typography.fontSizes.xl,
+    fontWeight: theme.typography.fontWeights.bold,
+    color: theme.colors.text.primary,
+    marginBottom: theme.spacing.md,
     borderLeftWidth: 4,
-    borderLeftColor: ACCENT_COLOR,
+    borderLeftColor: theme.colors.secondary,
     paddingLeft: 10,
   },
   listItem: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    marginBottom: 8,
+    marginBottom: theme.spacing.sm,
   },
   bullet: {
     marginRight: 10,
-    marginTop: 7, 
+    marginTop: 7,
   },
   ingredientText: {
-    fontSize: 16,
-    color: TEXT_COLOR,
+    fontSize: theme.typography.fontSizes.md,
+    color: theme.colors.text.primary,
     flexShrink: 1,
   },
   stepItem: {
     flexDirection: 'row',
-    marginBottom: 15,
+    marginBottom: theme.spacing.md,
   },
   stepNumberContainer: {
     width: 24,
     height: 24,
-    borderRadius: 12,
-    backgroundColor: ACCENT_COLOR,
+    borderRadius: theme.borderRadius.lg,
+    backgroundColor: theme.colors.secondary,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 15,
+    marginRight: theme.spacing.md,
   },
   stepNumber: {
-    color: '#fff',
-    fontWeight: 'bold',
-    fontSize: 14,
+    color: theme.colors.card,
+    fontWeight: theme.typography.fontWeights.bold,
+    fontSize: theme.typography.fontSizes.sm,
   },
   stepText: {
-    fontSize: 16,
-    color: TEXT_COLOR,
+    fontSize: theme.typography.fontSizes.md,
+    color: theme.colors.text.primary,
     flex: 1,
-    paddingTop: Platform.OS === 'ios' ? 1 : 0, 
+    paddingTop: Platform.OS === 'ios' ? 1 : 0,
   },
   tagContainer: {
     flexDirection: 'row',
@@ -229,14 +220,14 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   tagBadge: {
-    backgroundColor: '#E0E0E0',
-    color: SUBTLE_TEXT_COLOR,
+    backgroundColor: theme.colors.tag,
+    color: theme.colors.primary,
     paddingVertical: 6,
     paddingHorizontal: 12,
-    borderRadius: 15,
-    marginRight: 8,
-    marginBottom: 8,
-    fontSize: 14,
-    fontWeight: '500',
+    borderRadius: theme.borderRadius.lg,
+    marginRight: theme.spacing.sm,
+    marginBottom: theme.spacing.sm,
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: theme.typography.fontWeights.medium,
   }
 });

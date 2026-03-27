@@ -5,6 +5,8 @@ import { NavigationContainer } from "@react-navigation/native";
 import NoInternet from "./src/screens/NoInternetScreen";
 import FavoritesProvider from "./src/context/FavoritesContext";
 
+import Toast from "react-native-toast-message";
+
 export default function App() {
   const [isConnected, setIsConnected] = useState(true);
 
@@ -20,6 +22,7 @@ export default function App() {
       <NavigationContainer>
         {!isConnected ? <NoInternet /> : <AppNavigation />}
       </NavigationContainer>
+      <Toast />
     </FavoritesProvider>
   );
 }

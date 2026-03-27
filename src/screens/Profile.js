@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
-import { getUser, removeUser, clearChatHistory, clearFavorites } from "../storage/storage";
+import { getUserSession, clearUserSession, clearChatHistory, clearFavorites } from "../storage/storage";
+import { theme } from "../theme/theme";
+import { showSuccess, showError } from "../utils/errorHandler";
 
 export default function Profile({ navigation }) {
   const [data, setData] = useState(null);
@@ -8,14 +10,14 @@ export default function Profile({ navigation }) {
   useEffect(() => { load(); }, []);
 
   const load = async () => {
-    const stored = await getUser();
+    const stored = await getUserSession();
     setData(stored);
   };
 
   if (!data || !data.profile) {
     return (
       <View style={styles.container}>
-        <Text style={{ fontSize: 16 }}>Loading profile...</Text>
+        <Text style={{ fontSize: theme.typography.fontSizes.md }}>Loading profile...</Text>
       </View>
     );
   }
@@ -24,10 +26,15 @@ export default function Profile({ navigation }) {
   const userId = profile.userId;
 
   const logout = async () => {
-    await clearChatHistory(userId);
-    await clearFavorites(userId);
-    await removeUser();
-    navigation.replace("Login");
+    try {
+      await clearChatHistory(userId);
+      await clearFavorites(userId);
+      await clearUserSession();
+      showSuccess("Logged out safely");
+      navigation.replace("Login");
+    } catch (error) {
+      showError(error, "Failed to logout");
+    }
   };
 
   return (
@@ -54,10 +61,10 @@ export default function Profile({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 25, backgroundColor: "#F4F7FC" },
-  header: { fontSize: 28, fontWeight: "800", marginBottom: 20 },
-  label: { fontSize: 14, color: "#666", marginTop: 12 },
-  value: { fontSize: 18, fontWeight: "600", color: "#333", marginTop: 4 },
-  logoutBtn: { backgroundColor: "red", padding: 14, borderRadius: 10, marginTop: 30 },
-  logoutText: { color: "#fff", textAlign: "center", fontWeight: "700" }
+  container: { flex: 1, padding: theme.spacing.lg, backgroundColor: theme.colors.background },
+  header: { fontSize: theme.typography.fontSizes.xxl, fontWeight: theme.typography.fontWeights.heavy, marginBottom: theme.spacing.lg, color: theme.colors.text.primary },
+  label: { fontSize: theme.typography.fontSizes.sm, color: theme.colors.text.secondary, marginTop: theme.spacing.md },
+  value: { fontSize: theme.typography.fontSizes.lg, fontWeight: theme.typography.fontWeights.medium, color: theme.colors.text.primary, marginTop: theme.spacing.xs },
+  logoutBtn: { backgroundColor: theme.colors.error, padding: theme.spacing.md, borderRadius: theme.borderRadius.md, marginTop: theme.spacing.xl },
+  logoutText: { color: theme.colors.card, textAlign: "center", fontWeight: theme.typography.fontWeights.bold, fontSize: theme.typography.fontSizes.md }
 });

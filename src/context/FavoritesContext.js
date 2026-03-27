@@ -1,5 +1,5 @@
 import React, { createContext, useState, useEffect } from "react";
-import { getUser, getFavorites, saveFavorites } from "../storage/storage";
+import { getUserSession, getFavorites, saveFavorites } from "../storage/storage";
 
 export const FavoritesContext = createContext();
 
@@ -11,7 +11,7 @@ export default function FavoritesProvider({ children }) {
   }, []);
 
   const loadFavorites = async () => {
-    const user = await getUser();
+    const user = await getUserSession();
     if (!user || !user.userId) return;
 
     const saved = await getFavorites(user.userId);
@@ -19,7 +19,7 @@ export default function FavoritesProvider({ children }) {
   };
 
   const toggleFavorite = async (recipeId) => {
-    const user = await getUser();
+    const user = await getUserSession();
     if (!user || !user.userId) return;
 
     let updated = [...favorites];
