@@ -14,13 +14,13 @@ export default function ChatBubble({ role, text, type, recipe, children }) {
       ]}
     >
       {type === "recipe" ? (
-        children // Pass RecipeCard as children
+        children
       ) : (
         <Text
-          style={{
-            color: isUser ? theme.colors.card : theme.colors.text.primary,
-            fontSize: theme.typography.fontSizes.md,
-          }}
+          style={[
+            styles.bubbleText,
+            isUser ? styles.userBubbleText : styles.botBubbleText,
+          ]}
         >
           {text}
         </Text>
@@ -31,26 +31,43 @@ export default function ChatBubble({ role, text, type, recipe, children }) {
 
 const styles = StyleSheet.create({
   chatBubble: {
-    maxWidth: "85%",
-    padding: theme.spacing.md,
-    borderRadius: theme.borderRadius.lg,
-    marginVertical: theme.spacing.xs,
+    maxWidth: "88%",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: theme.borderRadius.xl,
+    marginVertical: 5,
   },
   userBubble: {
     backgroundColor: theme.colors.primary,
     alignSelf: "flex-end",
-    borderTopRightRadius: 2,
+    borderBottomRightRadius: 4,
+    ...theme.shadows.subtle,
   },
   botBubble: {
     backgroundColor: theme.colors.card,
     alignSelf: "flex-start",
     borderWidth: 1,
     borderColor: theme.colors.border,
-    borderTopLeftRadius: 2,
+    borderBottomLeftRadius: 4,
+    ...theme.shadows.subtle,
+  },
+  bubbleText: {
+    fontSize: theme.typography.fontSizes.md,
+    lineHeight: 22,
+  },
+  userBubbleText: {
+    color: "#FFFFFF",
+    fontWeight: theme.typography.fontWeights.medium,
+  },
+  botBubbleText: {
+    color: theme.colors.text.primary,
   },
   recipeBubbleMargin: {
     marginVertical: theme.spacing.sm,
     borderColor: "transparent",
     padding: 0,
+    backgroundColor: "transparent",
+    maxWidth: "100%",
+    width: "100%",
   },
 });

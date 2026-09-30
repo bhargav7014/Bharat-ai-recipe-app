@@ -1,4 +1,4 @@
-import { useState } from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -6,13 +6,15 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  SafeAreaView,
   KeyboardAvoidingView,
   Platform,
-  Alert
+  StatusBar,
+  ScrollView,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { API } from "../api/api";
+import { supabase } from "../api/supabase";
 import { saveUserSession } from "../storage/storage";
 import { theme } from "../theme/theme";
 import { showError, showSuccess } from "../utils/errorHandler";
@@ -21,7 +23,8 @@ export default function Register({ navigation }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [showPass, setShowPass] = useState(false);;
+  const [showPass, setShowPass] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
 
   // EMAIL VALIDATION
@@ -29,7 +32,6 @@ export default function Register({ navigation }) {
     return email.includes("@") && email.includes(".");
   };
 
-  const [showConfirm, setShowConfirm] = useState(false)
   // PASSWORD VALIDATION (Medium)
   const validatePassword = (password) => {
     const hasMin = password.length >= 8;
@@ -62,35 +64,61 @@ export default function Register({ navigation }) {
     try {
       setLoading(true);
 
-      // REGISTER USER
-      const res = await API.post("/users/register", {
-        email,
+      // 1. REGISTER USER WITH SUPABASE AUTH
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
         password,
       });
 
-      // AUTO-LOGIN
-      const loginRes = await API.post("/users/login", { email, password });
-      const token = loginRes.data.token;
+      if (error) {
+        setLoading(false);
+        showError(error, error.message || "Registration failed. Try different email.");
+        return;
+      }
 
-      // ADD TOKEN TO API REQUESTS
-      API.defaults.headers.common["Authorization"] = "Bearer " + token;
+      // Check for active session
+      let token = data.session?.access_token;
 
-      // GET PROFILE
-      const profileRes = await API.get("/users/me");
+      if (!token) {
+        const loginRes = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (loginRes.data?.session) {
+          token = loginRes.data.session.access_token;
+        }
+      }
 
-      await saveUserSession({
-        token,
-        profile: profileRes.data,
-        userId: profileRes.data.userId,
-      });
+      if (token) {
+        API.defaults.headers.common["Authorization"] = "Bearer " + token;
 
-      setLoading(false);
+        let profile;
+        try {
+          const profileRes = await API.get("/users/me");
+          profile = profileRes.data;
+        } catch (pErr) {
+          profile = {
+            id: data.user.id,
+            userId: `USER-${data.user.id.substring(0, 8)}`,
+            email: data.user.email,
+            preferences: { diet: "Veg", spiceLevel: "Medium" },
+          };
+        }
 
-      // SUCCESS MESSAGE
-      showSuccess("Registration successful!");
+        await saveUserSession({
+          token,
+          profile,
+          userId: profile.userId,
+        });
 
-      navigation.replace("Main");
-
+        setLoading(false);
+        showSuccess("Registration successful!");
+        navigation.replace("Main");
+      } else {
+        setLoading(false);
+        showSuccess("Registration successful! Please check your email to confirm your account.");
+        navigation.navigate("Login");
+      }
     } catch (err) {
       setLoading(false);
       showError(err, "Registration failed. Try different email.");
@@ -98,119 +126,251 @@ export default function Register({ navigation }) {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.background }}>
+    <SafeAreaView style={styles.safe}>
+      <StatusBar barStyle="dark-content" backgroundColor={theme.colors.background} />
       <KeyboardAvoidingView
-        style={styles.container}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <Text style={styles.title}>Create Account 🚀</Text>
-        <Text style={styles.subtitle}>Join us and start your adventure.</Text>
-
-        <TextInput
-          style={styles.input}
-          placeholder="Email Address"
-          placeholderTextColor={theme.colors.text.muted}
-          onChangeText={setEmail}
-          keyboardType="email-address"
-          autoCapitalize="none"
-        />
-
-        <View style={styles.passwordRow}>
-          <TextInput
-            style={[styles.input, styles.passwordInput]}
-            placeholder="Password"
-            placeholderTextColor={theme.colors.text.muted}
-            secureTextEntry={!showPass}
-            onChangeText={setPassword}
-          />
-          <TouchableOpacity
-            onPress={() => setShowPass(!showPass)}
-            style={styles.eyeButton}
-          >
-            <Ionicons
-              name={showPass ? "eye-outline" : "eye-off-outline"}
-              size={24}
-              color={theme.colors.text.muted}
-            />
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.passwordRow}>
-          <TextInput
-            style={[styles.input, styles.passwordInput]}
-            placeholder="Confirm Password"
-            placeholderTextColor={theme.colors.text.muted}
-            secureTextEntry={!showConfirm}
-            onChangeText={setConfirm}
-          />
-          <TouchableOpacity
-            onPress={() => setShowConfirm(!showConfirm)}
-            style={styles.eyeButton}
-          >
-            <Ionicons
-              name={showConfirm ? "eye-outline" : "eye-off-outline"}
-              size={24}
-              color={theme.colors.text.muted}
-            />
-          </TouchableOpacity>
-        </View>
-
-        <TouchableOpacity
-          style={styles.button}
-          onPress={register}
-          disabled={loading}
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
         >
-          {loading ? (
-            <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center" }}>
-              <ActivityIndicator color={theme.colors.card} />
-              <Text style={[styles.buttonText, { marginLeft: theme.spacing.sm }]}>Signing you up...</Text>
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={styles.logoBadge}>
+              <Text style={styles.logoEmoji}>✨</Text>
             </View>
-          ) : (
-            <Text style={styles.buttonText}>Register</Text>
-          )}
-        </TouchableOpacity>
+            <Text style={styles.brandTitle}>CookMitra AI</Text>
+            <Text style={styles.title}>Create Account</Text>
+            <Text style={styles.subtitle}>
+              Join thousands of Indian food lovers cooking smart with AI.
+            </Text>
+          </View>
 
-        <TouchableOpacity
-          onPress={() => navigation.navigate("Login")}
-          style={styles.loginLink}
-        >
-          <Text style={styles.loginText}>
-            Already have an account?{" "}
-            <Text style={styles.loginLinkText}>Login</Text>
-          </Text>
-        </TouchableOpacity>
+          {/* Form */}
+          <View style={styles.formCard}>
+            {/* Email Field */}
+            <Text style={styles.inputLabel}>Email Address</Text>
+            <View style={styles.inputRow}>
+              <Ionicons name="mail-outline" size={20} color={theme.colors.text.muted} />
+              <TextInput
+                style={styles.input}
+                placeholder="Enter your email"
+                placeholderTextColor={theme.colors.text.muted}
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+              />
+            </View>
+
+            {/* Password Field */}
+            <Text style={styles.inputLabel}>Password</Text>
+            <View style={styles.inputRow}>
+              <Ionicons name="lock-closed-outline" size={20} color={theme.colors.text.muted} />
+              <TextInput
+                style={styles.input}
+                placeholder="Create password (min 8 chars)"
+                placeholderTextColor={theme.colors.text.muted}
+                secureTextEntry={!showPass}
+                value={password}
+                onChangeText={setPassword}
+              />
+              <TouchableOpacity
+                onPress={() => setShowPass(!showPass)}
+                style={styles.eyeBtn}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Ionicons
+                  name={showPass ? "eye-outline" : "eye-off-outline"}
+                  size={20}
+                  color={theme.colors.text.muted}
+                />
+              </TouchableOpacity>
+            </View>
+
+            {/* Confirm Password Field */}
+            <Text style={styles.inputLabel}>Confirm Password</Text>
+            <View style={styles.inputRow}>
+              <Ionicons name="shield-checkmark-outline" size={20} color={theme.colors.text.muted} />
+              <TextInput
+                style={styles.input}
+                placeholder="Re-enter password"
+                placeholderTextColor={theme.colors.text.muted}
+                secureTextEntry={!showConfirm}
+                value={confirm}
+                onChangeText={setConfirm}
+              />
+              <TouchableOpacity
+                onPress={() => setShowConfirm(!showConfirm)}
+                style={styles.eyeBtn}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <Ionicons
+                  name={showConfirm ? "eye-outline" : "eye-off-outline"}
+                  size={20}
+                  color={theme.colors.text.muted}
+                />
+              </TouchableOpacity>
+            </View>
+
+            {/* Submit Button */}
+            <TouchableOpacity
+              style={[styles.button, loading && styles.buttonDisabled]}
+              onPress={register}
+              disabled={loading}
+              activeOpacity={0.88}
+            >
+              {loading ? (
+                <View style={styles.loadingRow}>
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                  <Text style={styles.buttonText}>Creating Account...</Text>
+                </View>
+              ) : (
+                <Text style={styles.buttonText}>Get Started</Text>
+              )}
+            </TouchableOpacity>
+
+            {/* Login Link */}
+            <TouchableOpacity
+              onPress={() => navigation.navigate("Login")}
+              style={styles.loginLink}
+            >
+              <Text style={styles.loginText}>
+                Already have an account?{" "}
+                <Text style={styles.loginLinkText}>Sign In</Text>
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-// --- STYLES ---
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: theme.spacing.xl, justifyContent: "center", backgroundColor: theme.colors.background },
-  title: { fontSize: theme.typography.fontSizes.xxl, fontWeight: theme.typography.fontWeights.heavy, color: theme.colors.primary, marginBottom: theme.spacing.sm },
-  subtitle: { fontSize: theme.typography.fontSizes.md, color: theme.colors.secondary, marginBottom: theme.spacing.xxl },
-  input: {
+  safe: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    justifyContent: "center",
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.xl,
+  },
+  header: {
+    alignItems: "center",
+    marginBottom: theme.spacing.xl,
+  },
+  logoBadge: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: theme.colors.primaryLight,
+    borderWidth: 2,
+    borderColor: theme.colors.primary,
+    justifyContent: "center",
+    alignItems: "center",
+    marginBottom: 12,
+    ...theme.shadows.subtle,
+  },
+  logoEmoji: {
+    fontSize: 34,
+  },
+  brandTitle: {
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: theme.typography.fontWeights.heavy,
+    color: theme.colors.primary,
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
+    marginBottom: 6,
+  },
+  title: {
+    fontSize: theme.typography.fontSizes.hero,
+    fontWeight: theme.typography.fontWeights.heavy,
+    color: theme.colors.text.primary,
+    letterSpacing: -0.5,
+    marginBottom: 6,
+  },
+  subtitle: {
+    fontSize: theme.typography.fontSizes.sm,
+    color: theme.colors.text.secondary,
+    textAlign: "center",
+    lineHeight: 20,
+    paddingHorizontal: 12,
+  },
+  formCard: {
     backgroundColor: theme.colors.card,
+    borderRadius: theme.borderRadius.xxl,
     padding: theme.spacing.lg,
-    borderRadius: theme.borderRadius.lg,
-    marginVertical: theme.spacing.sm,
     borderWidth: 1,
     borderColor: theme.colors.border,
+    ...theme.shadows.card,
+  },
+  inputLabel: {
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: theme.typography.fontWeights.bold,
+    color: theme.colors.text.secondary,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+    marginBottom: 6,
+    marginTop: 4,
+  },
+  inputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: theme.colors.surfaceMuted,
+    borderRadius: theme.borderRadius.lg,
+    paddingHorizontal: 14,
+    height: 50,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    marginBottom: theme.spacing.md,
+  },
+  input: {
+    flex: 1,
+    marginLeft: 10,
     fontSize: theme.typography.fontSizes.md,
     color: theme.colors.text.primary,
   },
-  passwordRow: { flexDirection: "row", alignItems: "center", position: "relative" },
-  passwordInput: { flex: 1, marginVertical: 0 },
-  eyeButton: { position: "absolute", right: 18, padding: 5, zIndex: 1 },
+  eyeBtn: {
+    padding: 4,
+  },
   button: {
     backgroundColor: theme.colors.primary,
-    padding: theme.spacing.lg,
-    borderRadius: theme.borderRadius.lg,
-    marginTop: theme.spacing.xl,
-    elevation: 8,
+    height: 52,
+    borderRadius: theme.borderRadius.xl,
+    justifyContent: "center",
+    alignItems: "center",
+    marginTop: theme.spacing.sm,
+    ...theme.shadows.card,
   },
-  buttonText: { color: theme.colors.card, textAlign: "center", fontSize: theme.typography.fontSizes.lg, fontWeight: theme.typography.fontWeights.bold },
-  loginLink: { marginTop: theme.spacing.xxl, alignSelf: "center" },
-  loginText: { fontSize: theme.typography.fontSizes.sm, color: theme.colors.text.primary },
-  loginLinkText: { fontWeight: "bold", color: theme.colors.secondary },
+  buttonDisabled: {
+    opacity: 0.7,
+  },
+  loadingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  buttonText: {
+    color: "#FFFFFF",
+    fontSize: theme.typography.fontSizes.md,
+    fontWeight: theme.typography.fontWeights.bold,
+    marginLeft: 8,
+  },
+  loginLink: {
+    marginTop: theme.spacing.lg,
+    alignSelf: "center",
+    paddingVertical: 4,
+  },
+  loginText: {
+    fontSize: theme.typography.fontSizes.sm,
+    color: theme.colors.text.secondary,
+  },
+  loginLinkText: {
+    fontWeight: theme.typography.fontWeights.bold,
+    color: theme.colors.primary,
+  },
 });

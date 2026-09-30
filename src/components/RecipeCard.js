@@ -1,118 +1,262 @@
-import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
+import React, { useRef } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Image,
+  Animated,
+} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { theme } from "../theme/theme";
+import { getRecipeImage } from "../utils/recipeImages";
 
-// This component now needs two new props:
-// 1. isFavorite: boolean to determine the icon state.
-// 2. onToggleFavorite: function to call when the heart is pressed.
 export default function RecipeCard({ item, onPress, isFavorite, onToggleFavorite }) {
+  const scaleAnim = useRef(new Animated.Value(1)).current;
+  const heartScale = useRef(new Animated.Value(1)).current;
 
-  // New handler to stop propagation
-  const handleFavoritePress = (e) => {
-    // 1. Stop the main card's onPress event from firing (prevents navigation)
-    e.stopPropagation();
-    // 2. Execute the toggle logic
-    onToggleFavorite(item.id);
+  if (!item) return null;
+
+  const handlePressIn = () => {
+    Animated.spring(scaleAnim, {
+      toValue: 0.98,
+      useNativeDriver: true,
+      speed: 20,
+    }).start();
   };
 
+  const handlePressOut = () => {
+    Animated.spring(scaleAnim, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 20,
+    }).start();
+  };
+
+  const handleFavoritePress = (e) => {
+    if (e && e.stopPropagation) {
+      e.stopPropagation();
+    }
+
+    // Micro-animation for heart
+    Animated.sequence([
+      Animated.timing(heartScale, {
+        toValue: 1.35,
+        duration: 120,
+        useNativeDriver: true,
+      }),
+      Animated.spring(heartScale, {
+        toValue: 1,
+        friction: 4,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    const recipeId = item._id || item.id;
+    if (onToggleFavorite) {
+      onToggleFavorite(recipeId);
+    }
+  };
+
+  const imageUrl = getRecipeImage(item);
+  const isAI = item.isAI || item.is_ai;
+  const difficulty = item.difficulty || "Medium";
+
+  // Difficulty badge styling
+  const getDifficultyColor = (diff) => {
+    const d = (diff || "").toLowerCase();
+    if (d.includes("easy")) return { bg: theme.colors.secondaryLight, text: theme.colors.secondary };
+    if (d.includes("hard")) return { bg: "#FEE2E2", text: theme.colors.error };
+    return { bg: theme.colors.accentLight, text: theme.colors.accentDark };
+  };
+
+  const diffStyle = getDifficultyColor(difficulty);
+
   return (
-    <TouchableOpacity
-      style={styles.card}
-      onPress={onPress}
-      // Added accessibility label for the main card action
-      accessibilityLabel={`View details for ${item.name}`}
-    >
-
-      {/* 💖 Favorite Button */}
+    <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
       <TouchableOpacity
-        style={styles.favoriteButton}
-        onPress={handleFavoritePress} // Using the new handler
-        // Added accessibility label for the favorite action
-        accessibilityLabel={isFavorite ? "Remove from favorites" : "Add to favorites"}
+        style={styles.card}
+        onPress={onPress}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        activeOpacity={0.9}
+        accessibilityLabel={`View details for ${item.name}`}
       >
-        <Ionicons
-          name={isFavorite ? "heart" : "heart-outline"}
-          size={24}
-          color={isFavorite ? theme.colors.heart : theme.colors.text.muted}
-        />
+        {/* Image Container with Badges */}
+        <View style={styles.imageContainer}>
+          <Image
+            source={{ uri: imageUrl }}
+            style={styles.image}
+            resizeMode="cover"
+          />
+
+          {/* AI Badge if AI generated */}
+          {isAI ? (
+            <View style={styles.aiBadge}>
+              <Text style={styles.aiBadgeText}>✨ AI</Text>
+            </View>
+          ) : null}
+
+          {/* Cuisine / Category Pill on Image */}
+          {item.cuisine ? (
+            <View style={styles.cuisineBadge}>
+              <Text style={styles.cuisineBadgeText}>{item.cuisine}</Text>
+            </View>
+          ) : null}
+
+          {/* Favorite Button */}
+          <TouchableOpacity
+            style={styles.favoriteButton}
+            onPress={handleFavoritePress}
+            activeOpacity={0.8}
+            accessibilityLabel={isFavorite ? "Remove from favorites" : "Add to favorites"}
+          >
+            <Animated.View style={{ transform: [{ scale: heartScale }] }}>
+              <Ionicons
+                name={isFavorite ? "heart" : "heart-outline"}
+                size={20}
+                color={isFavorite ? theme.colors.heart : theme.colors.text.primary}
+              />
+            </Animated.View>
+          </TouchableOpacity>
+        </View>
+
+        {/* Content Section */}
+        <View style={styles.content}>
+          <Text style={styles.title} numberOfLines={1}>
+            {item.name}
+          </Text>
+
+          {item.region ? (
+            <Text style={styles.regionText} numberOfLines={1}>
+              {item.region} {item.cuisine && item.region !== item.cuisine ? `• ${item.cuisine}` : ""}
+            </Text>
+          ) : null}
+
+          {/* Metadata Row */}
+          <View style={styles.metadataRow}>
+            {/* Time Badge */}
+            <View style={styles.metaItem}>
+              <Ionicons name="time-outline" size={14} color={theme.colors.primary} />
+              <Text style={styles.metaText}>{item.time || "25 mins"}</Text>
+            </View>
+
+            {/* Difficulty Badge */}
+            <View style={[styles.difficultyChip, { backgroundColor: diffStyle.bg }]}>
+              <Text style={[styles.difficultyText, { color: diffStyle.text }]}>
+                {difficulty}
+              </Text>
+            </View>
+          </View>
+        </View>
       </TouchableOpacity>
-
-      <View>
-        <Text style={styles.title}>{item.name}</Text>
-
-        {/* Cuisine & Region Row */}
-        <View style={styles.infoRow}>
-          <Text style={styles.subtitle}>{item.cuisine}</Text>
-          <Text style={styles.dot}>•</Text>
-          <Text style={styles.subtitle}>{item.region}</Text>
-        </View>
-
-        {/* Time Badge */}
-        <View style={styles.timeBadge}>
-          <Ionicons name="time-outline" size={16} color={theme.colors.secondary} />
-          <Text style={styles.timeText}>{item.time}</Text>
-        </View>
-      </View>
-    </TouchableOpacity>
+    </Animated.View>
   );
 }
 
-// --- UPDATED STYLES ---
 const styles = StyleSheet.create({
   card: {
     backgroundColor: theme.colors.card,
-    padding: theme.spacing.lg,
     borderRadius: theme.borderRadius.xl,
     marginHorizontal: theme.spacing.md,
     marginVertical: theme.spacing.sm,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: theme.colors.border,
     ...theme.shadows.card,
-    borderLeftWidth: 5,
-    borderLeftColor: theme.colors.primary,
+  },
+  imageContainer: {
+    width: "100%",
+    height: 170,
+    position: "relative",
+    backgroundColor: theme.colors.surfaceMuted,
+  },
+  image: {
+    width: "100%",
+    height: "100%",
+  },
+  aiBadge: {
+    position: "absolute",
+    top: 12,
+    left: 12,
+    backgroundColor: "rgba(31, 33, 30, 0.75)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: theme.borderRadius.full,
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.25)",
+  },
+  aiBadgeText: {
+    color: "#FFFFFF",
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: theme.typography.fontWeights.semibold,
+    letterSpacing: 0.3,
+  },
+  cuisineBadge: {
+    position: "absolute",
+    bottom: 12,
+    left: 12,
+    backgroundColor: "rgba(255, 255, 255, 0.94)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: theme.borderRadius.full,
+    ...theme.shadows.subtle,
+  },
+  cuisineBadgeText: {
+    color: theme.colors.text.primary,
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: theme.typography.fontWeights.semibold,
   },
   favoriteButton: {
-    position: 'absolute',
-    top: 15,
-    right: 15,
-    zIndex: 10,
-    padding: 5,
+    position: "absolute",
+    top: 12,
+    right: 12,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "rgba(255, 255, 255, 0.94)",
+    justifyContent: "center",
+    alignItems: "center",
+    ...theme.shadows.card,
+  },
+  content: {
+    padding: theme.spacing.md,
   },
   title: {
-    fontSize: theme.typography.fontSizes.xl,
+    fontSize: theme.typography.fontSizes.lg,
     fontWeight: theme.typography.fontWeights.bold,
     color: theme.colors.text.primary,
+    marginBottom: 4,
+    letterSpacing: -0.2,
+  },
+  regionText: {
+    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.text.secondary,
     marginBottom: theme.spacing.sm,
-    marginRight: 40,
   },
-  infoRow: {
-    flexDirection: 'row',
-    marginBottom: 15,
-    alignItems: 'center',
+  metadataRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 2,
   },
-  subtitle: {
+  metaItem: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  metaText: {
+    marginLeft: 5,
     fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.text.secondary,
     fontWeight: theme.typography.fontWeights.medium,
-  },
-  dot: {
-    fontSize: theme.typography.fontSizes.lg,
     color: theme.colors.text.secondary,
-    marginHorizontal: theme.spacing.sm,
-    marginTop: -4,
   },
-  timeBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    backgroundColor: theme.colors.secondary + '1A',
-    paddingVertical: 4,
+  difficultyChip: {
     paddingHorizontal: 10,
-    borderRadius: theme.borderRadius.md,
-    marginTop: 5,
+    paddingVertical: 3,
+    borderRadius: theme.borderRadius.full,
   },
-  timeText: {
-    marginLeft: 6,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.secondary,
-    fontSize: theme.typography.fontSizes.sm,
+  difficultyText: {
+    fontSize: theme.typography.fontSizes.xs,
+    fontWeight: theme.typography.fontWeights.semibold,
   },
 });

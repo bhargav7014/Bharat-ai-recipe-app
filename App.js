@@ -2,6 +2,7 @@ import NetInfo from "@react-native-community/netinfo";
 import React, { useEffect, useState } from "react";
 import AppNavigation from "./src/navigation/AppNavigation";
 import { NavigationContainer } from "@react-navigation/native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import NoInternet from "./src/screens/NoInternetScreen";
 import FavoritesProvider from "./src/context/FavoritesContext";
 
@@ -18,11 +19,13 @@ export default function App() {
   }, []);
 
   return (
-    <FavoritesProvider>
-      <NavigationContainer>
-        {!isConnected ? <NoInternet /> : <AppNavigation />}
-      </NavigationContainer>
-      <Toast />
-    </FavoritesProvider>
+    <SafeAreaProvider>
+      <FavoritesProvider>
+        <NavigationContainer>
+          {!isConnected ? <NoInternet /> : <AppNavigation />}
+        </NavigationContainer>
+        <Toast />
+      </FavoritesProvider>
+    </SafeAreaProvider>
   );
 }
