@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "CookMitra",
+    "name": "AI Recipe",
     "slug": "Indian-Ai-Recipes",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -18,7 +18,11 @@
       "package": "com.bhargavhj.IndianAiRecipes"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.bhargavhj.IndianAiRecipes",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "web": {
       "favicon": "./assets/logo.png"

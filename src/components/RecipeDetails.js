@@ -102,7 +102,7 @@ export default function RecipeDetails({ route, navigation }) {
 
       await Share.share({
         title: recipe.name,
-        message: `Check out ${recipe.name} on CookMitra AI!\n\nCuisine: ${recipe.cuisine || "Indian"}\nTime: ${recipe.time || "30 mins"}\n\nIngredients:\n${ingredientsText}\n\nInstructions:\n${stepsText}`,
+        message: `Check out ${recipe.name} on AI Recipe!\n\nCuisine: ${recipe.cuisine || "Indian"}\nTime: ${recipe.time || "30 mins"}\n\nIngredients:\n${ingredientsText}\n\nInstructions:\n${stepsText}`,
       });
     } catch (error) {
       showError(error, "Could not share recipe");

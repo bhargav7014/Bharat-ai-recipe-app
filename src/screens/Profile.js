@@ -49,8 +49,8 @@ export default function Profile({ navigation }) {
     setData(
       stored || {
         profile: {
-          name: "Chef Mitra",
-          email: "chef@cookmitra.ai",
+          name: "AI Chef",
+          email: "chef@airecipe.app",
           preferences: { diet: "Vegetarian", spiceLevel: "Medium" },
         },
       }
@@ -83,7 +83,7 @@ export default function Profile({ navigation }) {
   };
 
   const handleLogout = () => {
-    Alert.alert("Confirm Logout", "Are you sure you want to sign out of CookMitra?", [
+    Alert.alert("Confirm Logout", "Are you sure you want to sign out of AI Recipe?", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Logout",
@@ -120,7 +120,7 @@ export default function Profile({ navigation }) {
   }
 
   const profile = data.profile;
-  const email = profile.email || "chef@cookmitra.ai";
+  const email = profile.email || "chef@airecipe.app";
   const namePart = email.split("@")[0];
   const displayName = profile.name || namePart.charAt(0).toUpperCase() + namePart.slice(1);
   const initial = displayName.charAt(0).toUpperCase();

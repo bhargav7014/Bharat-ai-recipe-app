@@ -33,7 +33,7 @@ export default class ErrorBoundary extends React.Component {
           </View>
           <Text style={styles.title}>Something went wrong</Text>
           <Text style={styles.subtitle}>
-            CookMitra ran into an unexpected issue. Your saved recipes and cache are safe.
+            AI Recipe ran into an unexpected issue. Your saved recipes and cache are safe.
           </Text>
           <TouchableOpacity
             style={styles.retryBtn}
