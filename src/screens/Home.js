@@ -1,9 +1,8 @@
-import React, { useEffect, useState, useContext, useMemo } from "react";
+import React, { useEffect, useState, useContext, useMemo, useRef } from "react";
 import {
   View,
   Text,
   FlatList,
-  ActivityIndicator,
   StyleSheet,
   TextInput,
   TouchableOpacity,
@@ -11,23 +10,40 @@ import {
   Platform,
   StatusBar,
   Image,
+  RefreshControl,
+  Animated,
+  LayoutAnimation,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { API } from "../api/api";
 import RecipeCard from "../components/RecipeCard";
 import RecipeHeroCard from "../components/RecipeHeroCard";
 import RecipeCompactCard from "../components/RecipeCompactCard";
+import SwipeRecipeDeck from "../components/SwipeRecipeDeck";
+import AnimatedSegmentedControl from "../components/AnimatedSegmentedControl";
+import { HomeSkeleton } from "../components/SkeletonLoader";
 import { FavoritesContext } from "../context/FavoritesContext";
+import { RecipesContext } from "../context/RecipesContext";
 import { getUserSession } from "../storage/storage";
 import { theme } from "../theme/theme";
-import { showError } from "../utils/errorHandler";
 import { getRecipeImage } from "../utils/recipeImages";
 
 const CATEGORIES = [
   { id: "All", name: "All", emoji: "🍛" },
-  { id: "South Indian", name: "South Indian", emoji: "🥥" },
   { id: "North Indian", name: "North Indian", emoji: "🫓" },
+  { id: "South Indian", name: "South Indian", emoji: "🥥" },
+  { id: "Bengali", name: "Bengali", emoji: "🌿" },
+  { id: "Gujarati", name: "Gujarati", emoji: "🥙" },
+  { id: "Rajasthani", name: "Rajasthani", emoji: "🏺" },
+  { id: "Indo-Chinese", name: "Indo-Chinese", emoji: "🥢" },
+  { id: "Italian", name: "Italian", emoji: "🍝" },
+  { id: "Thai", name: "Thai", emoji: "🍲" },
+  { id: "Japanese", name: "Japanese", emoji: "🍣" },
+  { id: "Korean", name: "Korean", emoji: "🍜" },
+  { id: "Mediterranean", name: "Mediterranean", emoji: "🧆" },
+  { id: "Mexican", name: "Mexican", emoji: "🌮" },
+  { id: "Mughlai", name: "Mughlai", emoji: "👑" },
+  { id: "Street Food", name: "Street Food", emoji: "🌶️" },
   { id: "Breakfast", name: "Breakfast", emoji: "🥞" },
   { id: "Lunch", name: "Lunch", emoji: "🍱" },
   { id: "Dinner", name: "Dinner", emoji: "🍲" },
@@ -38,16 +54,25 @@ const CATEGORIES = [
 ];
 
 export default function Home({ navigation }) {
-  const [recipes, setRecipes] = useState([]);
-  const [popularRecipes, setPopularRecipes] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    recipes,
+    popularRecipes,
+    recentlyViewed,
+    loading,
+    refreshing,
+    isOfflineMode,
+    refreshRecipes,
+  } = useContext(RecipesContext);
+
+  const { favorites, toggleFavorite, addFavorite } = useContext(FavoritesContext);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
+  const [viewMode, setViewMode] = useState("feed"); // 'feed' | 'swipe'
   const [userName, setUserName] = useState("Chef");
 
-  const { favorites, toggleFavorite } = useContext(FavoritesContext);
+  const fadeAnim = useRef(new Animated.Value(0)).current;
 
-  // Time-based contextual greeting
   const greeting = useMemo(() => {
     const hour = new Date().getHours();
     if (hour < 12) return "Good morning";
@@ -55,68 +80,57 @@ export default function Home({ navigation }) {
     return "Good evening";
   }, []);
 
-  const loadUserData = async () => {
-    try {
-      const session = await getUserSession();
-      if (session?.profile) {
-        if (session.profile.name) {
-          setUserName(session.profile.name.split(" ")[0]);
-        } else if (session.profile.email) {
-          const namePart = session.profile.email.split("@")[0];
-          setUserName(namePart.charAt(0).toUpperCase() + namePart.slice(1));
-        }
-      }
-    } catch (e) {
-      // fallback to Chef
-    }
-  };
-
-  const fetchRecipes = async () => {
-    try {
-      const res = await API.get("/recipes");
-      const list = res.data || [];
-      setRecipes(list);
-
-      // Try fetching popular recipes or use top 4
-      try {
-        const popRes = await API.get("/recipes/popular");
-        if (popRes.data && popRes.data.length > 0) {
-          setPopularRecipes(popRes.data);
-        } else {
-          setPopularRecipes(list.slice(0, 4));
-        }
-      } catch (pErr) {
-        setPopularRecipes(list.slice(0, 4));
-      }
-
-      setLoading(false);
-    } catch (err) {
-      setLoading(false);
-      showError(err, "Couldn't load recipes");
-    }
-  };
-
   useEffect(() => {
+    const loadUserData = async () => {
+      try {
+        const session = await getUserSession();
+        if (session?.profile) {
+          if (session.profile.name) {
+            setUserName(session.profile.name.split(" ")[0]);
+          } else if (session.profile.email) {
+            const namePart = session.profile.email.split("@")[0];
+            setUserName(namePart.charAt(0).toUpperCase() + namePart.slice(1));
+          }
+        }
+      } catch {
+        // fallback to Chef
+      }
+    };
     loadUserData();
-    fetchRecipes();
   }, []);
 
-  // Featured / Hero recipe (use first AI or first top recipe)
+  useEffect(() => {
+    if (!loading) {
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 380,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [loading, fadeAnim]);
+
+  const handleModeChange = (mode) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setViewMode(mode);
+  };
+
+  const handleCategorySelect = (catId) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setSelectedCategory(catId);
+  };
+
   const heroRecipe = useMemo(() => {
     if (!recipes.length) return null;
     const aiRecipe = recipes.find((r) => r.isAI || r.is_ai);
     return aiRecipe || recipes[0];
   }, [recipes]);
 
-  // AI Picks (AI generated recipes or personalized)
   const aiPicks = useMemo(() => {
     const aiList = recipes.filter((r) => r.isAI || r.is_ai);
     if (aiList.length >= 2) return aiList.slice(0, 4);
-    // fallback to mix of high quality items
     return recipes.slice(1, 4);
   }, [recipes]);
 
-  // Filtered recipes for the main browsing feed
   const filteredRecipes = useMemo(() => {
     return recipes.filter((item) => {
       const q = searchQuery.toLowerCase().trim();
@@ -133,20 +147,51 @@ export default function Home({ navigation }) {
         item.cuisine?.toLowerCase().includes(cat) ||
         item.region?.toLowerCase().includes(cat) ||
         item.tags?.some((t) => t.toLowerCase().includes(cat)) ||
-        (cat === "quick meals" && (item.time?.includes("15") || item.time?.includes("20") || item.time?.includes("25")));
+        (cat === "quick meals" &&
+          (item.time?.includes("15") ||
+            item.time?.includes("20") ||
+            item.time?.includes("25")));
 
       return matchesSearch && matchesCategory;
     });
   }, [recipes, searchQuery, selectedCategory]);
 
-  const Header = () => (
+  const openRecipe = (item) => {
+    const id = item?._id || item?.id;
+    if (id) navigation.navigate("RecipeDetails", { recipeId: id });
+  };
+
+  const renderHeader = () => (
     <View style={styles.headerContainer}>
-      {/* Top Bar: Personalized Greeting & Profile Avatar */}
+      {/* Top Bar: Brand Logo, Greeting, Cache Status Pill & Avatar */}
       <View style={styles.topBar}>
+        <Image
+          source={require("../../assets/logo.png")}
+          style={styles.brandMiniLogo}
+          resizeMode="cover"
+        />
         <View style={styles.greetingContainer}>
-          <Text style={styles.greetingText}>
-            {greeting}, {userName} 👋
-          </Text>
+          <View style={styles.greetingTopRow}>
+            <Text style={styles.greetingText}>
+              {greeting}, {userName} 👋
+            </Text>
+            <View
+              style={[
+                styles.syncPill,
+                isOfflineMode ? styles.syncPillOffline : styles.syncPillLive,
+              ]}
+            >
+              <View
+                style={[
+                  styles.syncDot,
+                  { backgroundColor: isOfflineMode ? theme.colors.accent : theme.colors.success },
+                ]}
+              />
+              <Text style={styles.syncPillText}>
+                {isOfflineMode ? "Cached" : "Live"}
+              </Text>
+            </View>
+          </View>
           <Text style={styles.subtitleText}>What are you craving today?</Text>
         </View>
 
@@ -163,7 +208,7 @@ export default function Home({ navigation }) {
         </TouchableOpacity>
       </View>
 
-      {/* Modern Search Input Bar */}
+      {/* Search Input Bar */}
       <View style={styles.searchContainer}>
         <Ionicons name="search" size={20} color={theme.colors.primary} />
         <TextInput
@@ -174,7 +219,10 @@ export default function Home({ navigation }) {
           placeholderTextColor={theme.colors.text.muted}
         />
         {searchQuery !== "" ? (
-          <TouchableOpacity onPress={() => setSearchQuery("")} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <TouchableOpacity
+            onPress={() => setSearchQuery("")}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
             <Ionicons name="close-circle" size={18} color={theme.colors.text.muted} />
           </TouchableOpacity>
         ) : (
@@ -184,16 +232,63 @@ export default function Home({ navigation }) {
         )}
       </View>
 
-      {/* Only show Hero, Categories, Popular & AI sections when not actively filtering by text */}
+      {/* Slice-style Mode Switcher: Feed vs Bumble Crave Swipe */}
       {searchQuery === "" && (
+        <View style={styles.modeSwitcherWrap}>
+          <AnimatedSegmentedControl
+            selectedValue={viewMode}
+            onSelect={handleModeChange}
+            options={[
+              { label: "🍽️  Chef Feed", value: "feed" },
+              { label: "🔥  Crave Swipe", value: "swipe" },
+            ]}
+          />
+        </View>
+      )}
+
+      {/* SWIPE MODE (Bumble-style Interactive Card Deck) */}
+      {searchQuery === "" && viewMode === "swipe" && (
+        <View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.categoriesScroll}
+          >
+            {CATEGORIES.map((cat) => {
+              const isSelected = selectedCategory === cat.id;
+              return (
+                <TouchableOpacity
+                  key={cat.id}
+                  style={[styles.categoryChip, isSelected && styles.activeCategoryChip]}
+                  onPress={() => handleCategorySelect(cat.id)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.categoryEmoji}>{cat.emoji}</Text>
+                  <Text style={[styles.categoryText, isSelected && styles.activeCategoryText]}>
+                    {cat.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
+          <SwipeRecipeDeck
+            recipes={filteredRecipes}
+            favorites={favorites}
+            onLike={(recipe) => addFavorite(recipe._id || recipe.id)}
+            onOpenRecipe={openRecipe}
+          />
+        </View>
+      )}
+
+      {/* FEED MODE */}
+      {searchQuery === "" && viewMode === "feed" && (
         <>
           {/* 1. Featured / Hero Recipe */}
           {heroRecipe && (
             <RecipeHeroCard
               item={heroRecipe}
-              onPress={() =>
-                navigation.navigate("RecipeDetails", { recipeId: heroRecipe._id || heroRecipe.id })
-              }
+              onPress={() => openRecipe(heroRecipe)}
               isFavorite={favorites.includes(heroRecipe._id || heroRecipe.id)}
               onToggleFavorite={() => toggleFavorite(heroRecipe._id || heroRecipe.id)}
             />
@@ -218,7 +313,7 @@ export default function Home({ navigation }) {
                     styles.categoryChip,
                     isSelected && styles.activeCategoryChip,
                   ]}
-                  onPress={() => setSelectedCategory(cat.id)}
+                  onPress={() => handleCategorySelect(cat.id)}
                   activeOpacity={0.8}
                 >
                   <Text style={styles.categoryEmoji}>{cat.emoji}</Text>
@@ -235,7 +330,45 @@ export default function Home({ navigation }) {
             })}
           </ScrollView>
 
-          {/* 3. Popular Recipes (Horizontal Carousel) */}
+          {/* 3. Recently Viewed (from Cache!) */}
+          {recentlyViewed.length > 0 && selectedCategory === "All" && (
+            <View style={styles.carouselSection}>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>Jump Back In ⏱️</Text>
+                <Text style={styles.cachedHintText}>Cached</Text>
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.horizontalScroll}
+              >
+                {recentlyViewed.slice(0, 6).map((item) => (
+                  <TouchableOpacity
+                    key={`recent-${item._id || item.id}`}
+                    style={styles.recentPillCard}
+                    onPress={() => openRecipe(item)}
+                    activeOpacity={0.88}
+                  >
+                    <Image
+                      source={{ uri: getRecipeImage(item) }}
+                      style={styles.recentThumb}
+                      resizeMode="cover"
+                    />
+                    <View style={styles.recentInfo}>
+                      <Text style={styles.recentTitle} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text style={styles.recentMeta} numberOfLines={1}>
+                        {item.time || "25 mins"} • {item.cuisine || "Indian"}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+          )}
+
+          {/* 4. Popular Recipes Carousel */}
           {popularRecipes.length > 0 && selectedCategory === "All" && (
             <View style={styles.carouselSection}>
               <View style={styles.sectionHeaderRow}>
@@ -254,9 +387,7 @@ export default function Home({ navigation }) {
                   <View key={popItem._id || popItem.id} style={{ width: 220, marginRight: 12 }}>
                     <TouchableOpacity
                       style={styles.popCard}
-                      onPress={() =>
-                        navigation.navigate("RecipeDetails", { recipeId: popItem._id || popItem.id })
-                      }
+                      onPress={() => openRecipe(popItem)}
                       activeOpacity={0.9}
                     >
                       <Image
@@ -294,7 +425,7 @@ export default function Home({ navigation }) {
             </View>
           )}
 
-          {/* 4. AI Recommended Section */}
+          {/* 5. AI Recommended Section */}
           {aiPicks.length > 0 && selectedCategory === "All" && (
             <View style={styles.aiSection}>
               <View style={styles.aiSectionHeader}>
@@ -316,9 +447,7 @@ export default function Home({ navigation }) {
                   key={`ai-${item._id || item.id}`}
                   item={item}
                   showAIBadge={true}
-                  onPress={() =>
-                    navigation.navigate("RecipeDetails", { recipeId: item._id || item.id })
-                  }
+                  onPress={() => openRecipe(item)}
                   isFavorite={favorites.includes(item._id || item.id)}
                   onToggleFavorite={() => toggleFavorite(item._id || item.id)}
                 />
@@ -336,7 +465,6 @@ export default function Home({ navigation }) {
         </>
       )}
 
-      {/* If actively searching, show simple search results header */}
       {searchQuery !== "" && (
         <View style={styles.searchResultsInfo}>
           <Text style={styles.sectionTitle}>
@@ -349,51 +477,63 @@ export default function Home({ navigation }) {
 
   if (loading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={theme.colors.primary} />
-        <Text style={styles.loadingText}>Fetching culinary inspiration...</Text>
-      </View>
+      <SafeAreaView style={styles.safe}>
+        <StatusBar barStyle="dark-content" backgroundColor={theme.colors.background} />
+        <HomeSkeleton />
+      </SafeAreaView>
     );
   }
+
+  const listData = viewMode === "swipe" && searchQuery === "" ? [] : filteredRecipes;
 
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="dark-content" backgroundColor={theme.colors.background} />
-      <FlatList
-        data={filteredRecipes}
-        ListHeaderComponent={Header}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 110 }}
-        keyExtractor={(item) => item._id || item.id}
-        renderItem={({ item }) => (
-          <RecipeCard
-            item={item}
-            onPress={() =>
-              navigation.navigate("RecipeDetails", { recipeId: item._id || item.id })
-            }
-            isFavorite={favorites.includes(item._id || item.id)}
-            onToggleFavorite={() => toggleFavorite(item._id || item.id)}
-          />
-        )}
-        ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Ionicons name="restaurant-outline" size={54} color={theme.colors.text.light} />
-            <Text style={styles.emptyTitle}>No recipes found</Text>
-            <Text style={styles.emptyText}>
-              We couldn't find recipes matching your filter. Try exploring other categories!
-            </Text>
-            <TouchableOpacity
-              style={styles.resetBtn}
-              onPress={() => {
-                setSearchQuery("");
-                setSelectedCategory("All");
-              }}
-            >
-              <Text style={styles.resetBtnText}>View All Recipes</Text>
-            </TouchableOpacity>
-          </View>
-        }
-      />
+      <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
+        <FlatList
+          data={listData}
+          ListHeaderComponent={renderHeader()}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: 110 }}
+          keyExtractor={(item, index) => String(item._id || item.id || index)}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refreshRecipes}
+              colors={[theme.colors.primary]}
+              tintColor={theme.colors.primary}
+            />
+          }
+          renderItem={({ item }) => (
+            <RecipeCard
+              item={item}
+              onPress={() => openRecipe(item)}
+              isFavorite={favorites.includes(item._id || item.id)}
+              onToggleFavorite={() => toggleFavorite(item._id || item.id)}
+            />
+          )}
+          ListEmptyComponent={
+            viewMode === "swipe" && searchQuery === "" ? null : (
+              <View style={styles.emptyContainer}>
+                <Ionicons name="restaurant-outline" size={54} color={theme.colors.text.light} />
+                <Text style={styles.emptyTitle}>No recipes found</Text>
+                <Text style={styles.emptyText}>
+                  We couldn't find recipes matching your filter. Try exploring other categories!
+                </Text>
+                <TouchableOpacity
+                  style={styles.resetBtn}
+                  onPress={() => {
+                    setSearchQuery("");
+                    setSelectedCategory("All");
+                  }}
+                >
+                  <Text style={styles.resetBtnText}>View All Recipes</Text>
+                </TouchableOpacity>
+              </View>
+            )
+          }
+        />
+      </Animated.View>
     </SafeAreaView>
   );
 }
@@ -403,18 +543,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.background,
     paddingTop: Platform.OS === "android" ? 25 : 0,
-  },
-  center: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: theme.colors.background,
-  },
-  loadingText: {
-    marginTop: 12,
-    color: theme.colors.text.secondary,
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.medium,
   },
   headerContainer: {
     backgroundColor: theme.colors.background,
@@ -427,8 +555,22 @@ const styles = StyleSheet.create({
     paddingTop: theme.spacing.sm,
     paddingBottom: theme.spacing.sm,
   },
+  brandMiniLogo: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    marginRight: 10,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
   greetingContainer: {
     flex: 1,
+  },
+  greetingTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexWrap: "wrap",
   },
   greetingText: {
     fontSize: theme.typography.fontSizes.xl,
@@ -436,27 +578,53 @@ const styles = StyleSheet.create({
     color: theme.colors.text.primary,
     letterSpacing: -0.3,
   },
+  syncPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: theme.borderRadius.full,
+    borderWidth: 1,
+  },
+  syncPillLive: {
+    backgroundColor: "#ECFDF5",
+    borderColor: "#A7F3D0",
+  },
+  syncPillOffline: {
+    backgroundColor: theme.colors.accentLight,
+    borderColor: "#FDE68A",
+  },
+  syncDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 5,
+  },
+  syncPillText: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: theme.colors.text.primary,
+  },
   subtitleText: {
     fontSize: theme.typography.fontSizes.sm,
     color: theme.colors.text.secondary,
     marginTop: 2,
   },
   avatarButton: {
-    marginLeft: theme.spacing.md,
+    marginLeft: 12,
   },
   avatarCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: theme.colors.primaryLight,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: theme.colors.primary,
     justifyContent: "center",
     alignItems: "center",
-    ...theme.shadows.subtle,
   },
   avatarInitials: {
-    fontSize: theme.typography.fontSizes.lg,
+    fontSize: 16,
     fontWeight: theme.typography.fontWeights.bold,
     color: theme.colors.primary,
   },
@@ -465,11 +633,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: theme.colors.card,
     marginHorizontal: theme.spacing.md,
-    marginTop: 6,
+    marginTop: theme.spacing.xs,
     marginBottom: theme.spacing.sm,
     paddingHorizontal: 14,
-    height: 48,
-    borderRadius: theme.borderRadius.xl,
+    paddingVertical: Platform.OS === "ios" ? 12 : 8,
+    borderRadius: theme.borderRadius.lg,
     borderWidth: 1,
     borderColor: theme.colors.border,
     ...theme.shadows.subtle,
@@ -477,16 +645,20 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     marginLeft: 10,
-    color: theme.colors.text.primary,
     fontSize: theme.typography.fontSizes.md,
+    color: theme.colors.text.primary,
+  },
+  modeSwitcherWrap: {
+    marginHorizontal: theme.spacing.md,
+    marginTop: 4,
+    marginBottom: 10,
   },
   sectionHeaderRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     paddingHorizontal: theme.spacing.md,
-    marginTop: 10,
-    marginBottom: 6,
+    marginBottom: theme.spacing.sm,
   },
   sectionTitle: {
     fontSize: theme.typography.fontSizes.lg,
@@ -494,30 +666,40 @@ const styles = StyleSheet.create({
     color: theme.colors.text.primary,
     letterSpacing: -0.2,
   },
+  cachedHintText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: theme.colors.secondary,
+    backgroundColor: theme.colors.secondaryLight,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: theme.borderRadius.full,
+  },
+  seeAllText: {
+    fontSize: theme.typography.fontSizes.sm,
+    fontWeight: theme.typography.fontWeights.semibold,
+    color: theme.colors.primary,
+  },
   recipeCountText: {
     fontSize: theme.typography.fontSizes.sm,
     color: theme.colors.text.muted,
-    marginLeft: 6,
-  },
-  seeAllText: {
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.primary,
+    fontWeight: theme.typography.fontWeights.semibold,
   },
   categoriesScroll: {
     paddingHorizontal: theme.spacing.md,
-    paddingVertical: 6,
+    paddingBottom: theme.spacing.md,
+    gap: 8,
   },
   categoryChip: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: theme.borderRadius.full,
     backgroundColor: theme.colors.card,
-    marginRight: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: theme.borderRadius.full,
     borderWidth: 1,
     borderColor: theme.colors.border,
+    marginRight: 8,
     ...theme.shadows.subtle,
   },
   activeCategoryChip: {
@@ -529,23 +711,55 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   categoryText: {
-    color: theme.colors.text.secondary,
+    fontSize: theme.typography.fontSizes.sm,
     fontWeight: theme.typography.fontWeights.semibold,
-    fontSize: theme.typography.fontSizes.xs,
+    color: theme.colors.text.primary,
   },
   activeCategoryText: {
     color: "#FFFFFF",
   },
   carouselSection: {
-    marginTop: 10,
+    marginTop: 4,
+    marginBottom: 12,
   },
   horizontalScroll: {
     paddingHorizontal: theme.spacing.md,
-    paddingVertical: 8,
+    paddingBottom: 6,
+  },
+  recentPillCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: theme.colors.card,
+    borderRadius: theme.borderRadius.lg,
+    padding: 8,
+    marginRight: 10,
+    width: 200,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    ...theme.shadows.subtle,
+  },
+  recentThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: theme.borderRadius.md,
+  },
+  recentInfo: {
+    flex: 1,
+    marginLeft: 10,
+  },
+  recentTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: theme.colors.text.primary,
+  },
+  recentMeta: {
+    fontSize: 11,
+    color: theme.colors.text.muted,
+    marginTop: 2,
   },
   popCard: {
     backgroundColor: theme.colors.card,
-    borderRadius: theme.borderRadius.lg,
+    borderRadius: theme.borderRadius.xl,
     overflow: "hidden",
     borderWidth: 1,
     borderColor: theme.colors.border,
@@ -553,59 +767,49 @@ const styles = StyleSheet.create({
   },
   popImage: {
     width: "100%",
-    height: 120,
-    backgroundColor: theme.colors.surfaceMuted,
+    height: 135,
   },
   popHeartBtn: {
     position: "absolute",
-    top: 8,
-    right: 8,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: "rgba(0, 0, 0, 0.4)",
-    justifyContent: "center",
+    top: 10,
+    right: 10,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "rgba(31,33,30,0.45)",
     alignItems: "center",
+    justifyContent: "center",
   },
   popContent: {
-    padding: 10,
+    padding: 12,
   },
   popTitle: {
-    fontSize: theme.typography.fontSizes.sm,
+    fontSize: theme.typography.fontSizes.md,
     fontWeight: theme.typography.fontWeights.bold,
     color: theme.colors.text.primary,
-    marginBottom: 4,
   },
   popMetaRow: {
     flexDirection: "row",
     alignItems: "center",
+    marginTop: 5,
+    gap: 4,
   },
   popMetaText: {
     fontSize: theme.typography.fontSizes.xs,
     color: theme.colors.text.secondary,
-    marginLeft: 4,
-    fontWeight: theme.typography.fontWeights.medium,
+    fontWeight: "600",
   },
   popDot: {
-    fontSize: theme.typography.fontSizes.xs,
-    color: theme.colors.text.muted,
-    marginHorizontal: 4,
+    color: theme.colors.text.light,
   },
   popCuisine: {
     fontSize: theme.typography.fontSizes.xs,
     color: theme.colors.secondary,
-    fontWeight: theme.typography.fontWeights.semibold,
-    flex: 1,
+    fontWeight: "700",
   },
   aiSection: {
-    marginTop: 14,
-    backgroundColor: theme.colors.surfaceMuted,
-    borderRadius: theme.borderRadius.xl,
-    marginHorizontal: theme.spacing.md,
-    paddingTop: theme.spacing.md,
-    paddingBottom: 4,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
+    marginTop: 10,
+    marginBottom: 8,
   },
   aiSectionHeader: {
     paddingHorizontal: theme.spacing.md,
@@ -614,27 +818,26 @@ const styles = StyleSheet.create({
   aiTitleRow: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 8,
   },
   aiSectionTitle: {
-    fontSize: theme.typography.fontSizes.md,
+    fontSize: theme.typography.fontSizes.lg,
     fontWeight: theme.typography.fontWeights.bold,
     color: theme.colors.text.primary,
-    letterSpacing: -0.2,
   },
   aiPillBadge: {
     backgroundColor: theme.colors.aiLight,
     paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingVertical: 3,
     borderRadius: theme.borderRadius.full,
-    marginLeft: 8,
     borderWidth: 1,
     borderColor: theme.colors.aiBorder,
   },
   aiPillBadgeText: {
+    fontSize: 10,
+    fontWeight: "800",
     color: theme.colors.ai,
-    fontSize: 9,
-    fontWeight: theme.typography.fontWeights.heavy,
-    letterSpacing: 0.4,
+    letterSpacing: 0.5,
   },
   aiSectionSubtitle: {
     fontSize: theme.typography.fontSizes.xs,
@@ -643,29 +846,30 @@ const styles = StyleSheet.create({
   },
   searchResultsInfo: {
     paddingHorizontal: theme.spacing.md,
-    marginVertical: 10,
+    paddingTop: 8,
+    paddingBottom: 4,
   },
   emptyContainer: {
     alignItems: "center",
     justifyContent: "center",
-    padding: 30,
-    marginTop: 40,
+    paddingVertical: 50,
+    paddingHorizontal: 32,
   },
   emptyTitle: {
     fontSize: theme.typography.fontSizes.lg,
     fontWeight: theme.typography.fontWeights.bold,
     color: theme.colors.text.primary,
-    marginTop: 14,
-    marginBottom: 6,
+    marginTop: 12,
   },
   emptyText: {
     fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.text.muted,
+    color: theme.colors.text.secondary,
     textAlign: "center",
+    marginTop: 6,
     lineHeight: 20,
-    marginBottom: 20,
   },
   resetBtn: {
+    marginTop: 16,
     backgroundColor: theme.colors.primary,
     paddingHorizontal: 20,
     paddingVertical: 10,
@@ -673,7 +877,7 @@ const styles = StyleSheet.create({
   },
   resetBtnText: {
     color: "#FFFFFF",
+    fontWeight: "700",
     fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.bold,
   },
 });

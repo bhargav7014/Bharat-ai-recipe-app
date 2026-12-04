@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useContext } from "react";
 import {
   View,
   Text,
@@ -13,15 +13,18 @@ import {
   Platform,
   StatusBar,
   ActivityIndicator,
+  LayoutAnimation,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { API } from "../api/api";
+import { RecipesContext } from "../context/RecipesContext";
 import { getUserSession, getChatHistory, saveChatHistory } from "../storage/storage";
 import { theme } from "../theme/theme";
 import { showError, showSuccess } from "../utils/errorHandler";
 import ChatBubble from "../components/ChatBubble";
 import RecipeDetailCard from "../components/RecipeDetailCard";
+import AnimatedSegmentedControl from "../components/AnimatedSegmentedControl";
 
 const POPULAR_INGREDIENTS = [
   "Paneer",
@@ -38,11 +41,27 @@ const POPULAR_INGREDIENTS = [
   "Coriander",
 ];
 
-const CUISINES = ["Indian", "South Indian", "North Indian", "Mughlai", "Gujarati", "Bengali"];
+const CUISINES = [
+  "Indian",
+  "North Indian",
+  "South Indian",
+  "Bengali",
+  "Gujarati",
+  "Rajasthani",
+  "Indo-Chinese",
+  "Italian",
+  "Thai",
+  "Japanese",
+  "Korean",
+  "Mediterranean",
+  "Mexican",
+  "Mughlai",
+];
 const DIETS = ["Vegetarian", "Vegan", "Jain", "High Protein"];
 const TIME_LIMITS = ["15 mins", "30 mins", "45 mins", "60 mins"];
 
 export default function GenerateRecipe({ navigation }) {
+  const { addAIRecipe, recipes } = useContext(RecipesContext);
   const [activeTab, setActiveTab] = useState("generator"); // 'generator' | 'chat'
   const [user, setUser] = useState(null);
 
@@ -104,6 +123,7 @@ export default function GenerateRecipe({ navigation }) {
 
   // Add / remove ingredients
   const toggleIngredient = (name) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     if (selectedIngredients.includes(name)) {
       setSelectedIngredients((prev) => prev.filter((i) => i !== name));
     } else {
@@ -114,13 +134,116 @@ export default function GenerateRecipe({ navigation }) {
   const addCustomIngredient = () => {
     const val = customIngredient.trim();
     if (!val) return;
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     if (!selectedIngredients.includes(val)) {
       setSelectedIngredients((prev) => [...prev, val]);
     }
     setCustomIngredient("");
   };
 
-  // Generate Recipe via /ai/generate
+  const buildOfflineChefRecipe = (ingredients, cuisine, diet, timeLimit) => {
+    const lowerIngs = ingredients.map((i) => i.toLowerCase().trim());
+    const targetCuisine = (cuisine || "Indian").toLowerCase();
+    const targetDiet = (diet || "vegetarian").toLowerCase();
+    const isJain = targetDiet.includes("jain");
+
+    // Score curated recipes by cuisine, diet, and ingredient match
+    let bestMatch = null;
+    let bestScore = 0;
+
+    for (const r of recipes || []) {
+      const rCuisine = (r.cuisine || "").toLowerCase();
+      const rRegion = (r.region || "").toLowerCase();
+      const rTags = (r.tags || []).map((t) => t.toLowerCase());
+      const ingNames = (r.ingredients || []).map((ing) =>
+        (typeof ing === "string" ? ing : ing?.name || "").toLowerCase()
+      );
+
+      // Strictly exclude onion/garlic/potato if Jain
+      if (
+        isJain &&
+        ingNames.some((n) => n.includes("onion") || n.includes("garlic") || n.includes("potato"))
+      ) {
+        continue;
+      }
+
+      let score = 0;
+      const cuisineMatches =
+        targetCuisine === "indian" ||
+        rCuisine.includes(targetCuisine) ||
+        rRegion.includes(targetCuisine) ||
+        rTags.some((t) => t.includes(targetCuisine));
+
+      if (targetCuisine !== "indian" && !cuisineMatches) {
+        continue; // Never return Masala Dosa when user asked for Bengali/Gujarati/Mughlai!
+      }
+      if (cuisineMatches && targetCuisine !== "indian") score += 50;
+
+      const ingMatches = lowerIngs.filter((u) =>
+        ingNames.some((n) => n.includes(u) || u.includes(n))
+      ).length;
+      score += ingMatches * 12;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestMatch = r;
+      }
+    }
+
+    if (bestMatch && (bestScore >= 50 || targetCuisine === "indian")) {
+      return {
+        ...bestMatch,
+        _id: `ai-local-${Date.now()}`,
+        id: `ai-local-${Date.now()}`,
+        isAI: true,
+        cuisine: cuisine || bestMatch.cuisine,
+      };
+    }
+
+    const filteredIngs = isJain
+      ? ingredients.filter(
+          (i) => !["onion", "onions", "garlic", "potato", "potatoes"].includes(i.toLowerCase())
+        )
+      : ingredients;
+    const finalIngs = filteredIngs.length > 0 ? filteredIngs : ["Paneer", "Tomatoes"];
+    const mainItem = finalIngs[0] || "Vegetables";
+    const styleFlavors = {
+      bengali: "panch phoron, mustard oil & ginger",
+      gujarati: "mustard seeds, curry leaves, sesame & jaggery",
+      mughlai: "cashew cream, saffron, cardamom & kewra",
+      "south indian": "curry leaves, mustard seeds & fresh coconut",
+      "north indian": "cumin, kasuri methi & garam masala",
+    };
+    const aromatics = styleFlavors[targetCuisine] || "cumin, turmeric & garam masala";
+
+    return {
+      _id: `ai-local-${Date.now()}`,
+      id: `ai-local-${Date.now()}`,
+      name: `${cuisine} Style ${mainItem} Masala`,
+      region: cuisine === "Bengali" ? "West Bengal" : cuisine === "Gujarati" ? "Gujarat" : cuisine,
+      cuisine: cuisine || "Indian",
+      time: timeLimit || "30 mins",
+      difficulty: "Easy",
+      diet: targetDiet,
+      isAI: true,
+      description: `An authentic ${diet.toLowerCase()} ${cuisine} dish crafted with ${finalIngs.join(", ")} and tempered with ${aromatics}.`,
+      ingredients: [
+        ...finalIngs.map((item) => ({ name: item, quantity: "1 cup" })),
+        { name: `Aromatics (${aromatics})`, quantity: "1 tbsp" },
+        { name: "Cooking oil or ghee", quantity: "2 tbsp" },
+      ],
+      steps: [
+        `Wash, prep, and chop ${finalIngs.join(", ")} evenly.`,
+        `Heat 2 tbsp oil or ghee in a kadai and temper with ${aromatics} until fragrant.`,
+        `Add ${finalIngs.join(", ")}, turmeric, and salt; sauté on medium heat for 6–8 minutes.`,
+        `Cover and simmer for 8–10 minutes until tender and rich.`,
+        "Garnish with fresh coriander and serve hot with steamed rice or roti.",
+      ],
+      tags: [cuisine, diet, "Veg", "AI Crafted"],
+    };
+  };
+
+  // Generate Recipe via /ai/generate (with offline Chef Mitra fallback)
   const handleGenerateRecipe = async () => {
     if (selectedIngredients.length === 0) {
       showError(null, "Please select or add at least one ingredient");
@@ -131,23 +254,40 @@ export default function GenerateRecipe({ navigation }) {
     setGenerating(true);
     setGeneratedRecipe(null);
 
+    const payload = {
+      ingredients: selectedIngredients,
+      cuisine: selectedCuisine,
+      diet: selectedDiet.toLowerCase(),
+      timeLimit: selectedTime,
+    };
+
     try {
-      const payload = {
-        ingredients: selectedIngredients,
-        cuisine: selectedCuisine,
-        diet: selectedDiet.toLowerCase(),
-        timeLimit: selectedTime,
-      };
+      let rawRecipe;
+      let usedOfflineFallback = false;
 
-      const res = await API.post("/ai/generate", payload);
-      const recipe = res.data;
+      try {
+        const res = await API.post("/ai/generate", payload, { timeout: 25000 });
+        rawRecipe = res.data;
+      } catch {
+        rawRecipe = buildOfflineChefRecipe(
+          selectedIngredients,
+          selectedCuisine,
+          selectedDiet,
+          selectedTime
+        );
+        usedOfflineFallback = true;
+      }
 
-      setGeneratedRecipe(recipe);
-      showSuccess("AI Recipe crafted successfully! ✨");
+      const savedRecipe = (await addAIRecipe(rawRecipe)) || rawRecipe;
+      setGeneratedRecipe(savedRecipe);
+      showSuccess(
+        usedOfflineFallback
+          ? "Crafted with Chef Mitra Offline Mode ✨"
+          : "AI Recipe crafted & saved to cache! ✨"
+      );
 
-      // Also record in chat history so user doesn't lose it
-      const userId = user?.profile?.userId || user?._id;
-      const recipeMsg = { role: "assistant", type: "recipe", recipe };
+      const userId = user?.profile?.userId || user?._id || "guest";
+      const recipeMsg = { role: "assistant", type: "recipe", recipe: savedRecipe };
       setMessages((prev) => {
         const updated = [...prev, recipeMsg];
         saveChatHistory(userId, updated);
@@ -182,7 +322,7 @@ export default function GenerateRecipe({ navigation }) {
 
     const userInput = chatInput.trim();
     const userMsg = { role: "user", text: userInput };
-    const userId = user?.profile?.userId || user?._id;
+    const userId = user?.profile?.userId || user?._id || "guest";
 
     setMessages((prev) => {
       const updated = [...prev, userMsg];
@@ -210,10 +350,10 @@ export default function GenerateRecipe({ navigation }) {
           timeLimit: "30 minutes",
         };
         const res = await API.post("/ai/generate", payload);
-        const recipe = res.data;
+        const savedRecipe = (await addAIRecipe(res.data)) || res.data;
 
         setMessages((prev) => {
-          const updated = [...prev, { role: "assistant", type: "recipe", recipe }];
+          const updated = [...prev, { role: "assistant", type: "recipe", recipe: savedRecipe }];
           saveChatHistory(userId, updated);
           return updated;
         });
@@ -243,45 +383,19 @@ export default function GenerateRecipe({ navigation }) {
     <SafeAreaView style={styles.safe}>
       <StatusBar barStyle="dark-content" backgroundColor={theme.colors.background} />
 
-      {/* Segmented Mode Switcher */}
-      <View style={styles.segmentContainer}>
-        <TouchableOpacity
-          style={[styles.segmentBtn, activeTab === "generator" && styles.segmentBtnActive]}
-          onPress={() => setActiveTab("generator")}
-        >
-          <Ionicons
-            name="sparkles"
-            size={16}
-            color={activeTab === "generator" ? "#FFFFFF" : theme.colors.text.secondary}
-          />
-          <Text
-            style={[
-              styles.segmentText,
-              activeTab === "generator" && styles.segmentTextActive,
-            ]}
-          >
-            AI Kitchen Studio
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.segmentBtn, activeTab === "chat" && styles.segmentBtnActive]}
-          onPress={() => setActiveTab("chat")}
-        >
-          <Ionicons
-            name="chatbubbles-outline"
-            size={16}
-            color={activeTab === "chat" ? "#FFFFFF" : theme.colors.text.secondary}
-          />
-          <Text
-            style={[
-              styles.segmentText,
-              activeTab === "chat" && styles.segmentTextActive,
-            ]}
-          >
-            Chef Mitra Chat
-          </Text>
-        </TouchableOpacity>
+      {/* Slice-style Animated Segmented Mode Switcher */}
+      <View style={{ marginHorizontal: theme.spacing.md, marginVertical: theme.spacing.sm }}>
+        <AnimatedSegmentedControl
+          selectedValue={activeTab}
+          onSelect={(val) => {
+            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+            setActiveTab(val);
+          }}
+          options={[
+            { label: "✨  AI Kitchen Studio", value: "generator" },
+            { label: "💬  Chef Mitra Chat", value: "chat" },
+          ]}
+        />
       </View>
 
       {/* Mode 1: AI Recipe Generator Studio */}

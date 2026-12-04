@@ -1,49 +1,31 @@
-import React, { useContext, useEffect, useState } from "react";
+import React, { useContext } from "react";
 import {
   View,
   Text,
   FlatList,
-  ActivityIndicator,
   StyleSheet,
   TouchableOpacity,
   Platform,
   StatusBar,
+  RefreshControl,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import RecipeCard from "../components/RecipeCard";
+import { RecipeCardSkeleton } from "../components/SkeletonLoader";
 import { FavoritesContext } from "../context/FavoritesContext";
-import { API } from "../api/api";
+import { RecipesContext } from "../context/RecipesContext";
 import { theme } from "../theme/theme";
-import { showError } from "../utils/errorHandler";
 
 export default function Favorites({ navigation }) {
   const { favorites, toggleFavorite } = useContext(FavoritesContext);
+  const { recipes, loading, refreshing, refreshRecipes } = useContext(RecipesContext);
 
-  const [recipes, setRecipes] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  const fetchRecipes = async () => {
-    try {
-      const res = await API.get("/recipes");
-      setRecipes(res.data || []);
-    } catch (err) {
-      showError(err, "Failed to load recipes");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchRecipes();
-  }, []);
-
-  // Filter recipes that are in favorites
   const favoriteRecipes = recipes.filter((item) =>
     favorites.includes(item._id || item.id)
   );
 
-  const Header = () => (
+  const renderHeader = () => (
     <View style={styles.header}>
       <View style={styles.titleRow}>
         <View>
@@ -63,9 +45,13 @@ export default function Favorites({ navigation }) {
 
   if (loading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={theme.colors.primary} />
-      </View>
+      <SafeAreaView style={styles.safe}>
+        <StatusBar barStyle="dark-content" backgroundColor={theme.colors.background} />
+        <View style={{ paddingTop: 16 }}>
+          <RecipeCardSkeleton />
+          <RecipeCardSkeleton />
+        </View>
+      </SafeAreaView>
     );
   }
 
@@ -74,10 +60,18 @@ export default function Favorites({ navigation }) {
       <StatusBar barStyle="dark-content" backgroundColor={theme.colors.background} />
       <FlatList
         data={favoriteRecipes}
-        keyExtractor={(item) => item._id || item.id}
-        ListHeaderComponent={Header}
+        keyExtractor={(item, index) => String(item._id || item.id || index)}
+        ListHeaderComponent={renderHeader()}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 110 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refreshRecipes}
+            colors={[theme.colors.primary]}
+            tintColor={theme.colors.primary}
+          />
+        }
         renderItem={({ item }) => (
           <RecipeCard
             item={item}
@@ -95,7 +89,7 @@ export default function Favorites({ navigation }) {
             </View>
             <Text style={styles.emptyTitle}>No favorites yet</Text>
             <Text style={styles.emptySubtitle}>
-              Save recipes you love and find them here later for quick cooking.
+              Swipe right in Crave Swipe or tap the heart on any recipe to save it here!
             </Text>
             <TouchableOpacity
               style={styles.exploreBtn}
@@ -117,12 +111,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.background,
     paddingTop: Platform.OS === "android" ? 25 : 0,
-  },
-  center: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: theme.colors.background,
   },
   header: {
     paddingHorizontal: theme.spacing.md,
@@ -158,51 +146,49 @@ const styles = StyleSheet.create({
   },
   countBadgeText: {
     fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.bold,
+    fontWeight: "700",
     color: theme.colors.text.primary,
   },
   emptyContainer: {
     alignItems: "center",
     justifyContent: "center",
+    paddingVertical: 64,
     paddingHorizontal: 32,
-    marginTop: 60,
   },
   emptyIconCircle: {
     width: 90,
     height: 90,
     borderRadius: 45,
-    backgroundColor: theme.colors.primaryLight,
-    justifyContent: "center",
+    backgroundColor: theme.colors.heartBg,
     alignItems: "center",
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
+    justifyContent: "center",
+    marginBottom: 16,
   },
   emptyTitle: {
     fontSize: theme.typography.fontSizes.xl,
     fontWeight: theme.typography.fontWeights.bold,
     color: theme.colors.text.primary,
-    marginBottom: 8,
   },
   emptySubtitle: {
     fontSize: theme.typography.fontSizes.sm,
-    color: theme.colors.text.muted,
+    color: theme.colors.text.secondary,
     textAlign: "center",
-    lineHeight: 22,
-    marginBottom: 24,
+    marginTop: 8,
+    lineHeight: 20,
   },
   exploreBtn: {
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: theme.colors.primary,
-    paddingHorizontal: 24,
-    paddingVertical: 14,
-    borderRadius: theme.borderRadius.xl,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: theme.borderRadius.full,
+    marginTop: 20,
     ...theme.shadows.card,
   },
   exploreBtnText: {
     color: "#FFFFFF",
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.bold,
+    fontWeight: "700",
+    fontSize: theme.typography.fontSizes.sm,
   },
 });

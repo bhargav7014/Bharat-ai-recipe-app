@@ -7,7 +7,7 @@ import { supabase } from "./supabase";
 const CANDIDATE_LOCAL_URLS = [
   process.env.EXPO_PUBLIC_API_URL,
   process.env.EXPO_PUBLIC_LOCAL_API_URL,
-  "http://192.168.1.2:5000/api",
+  "http://192.168.1.10:5000/api",
   "http://localhost:5000/api",
   Platform.OS === "android" ? "http://10.0.2.2:5000/api" : null,
 ].filter(Boolean);
@@ -18,7 +18,7 @@ const UNIQUE_LOCAL_URLS = [...new Set(CANDIDATE_LOCAL_URLS)];
 export const ONLINE_API_URL = process.env.EXPO_PUBLIC_ONLINE_API_URL || null;
 
 // Initial default baseURL
-let activeBaseURL = UNIQUE_LOCAL_URLS[0] || "http://192.168.1.2:5000/api";
+let activeBaseURL = UNIQUE_LOCAL_URLS[0] || "http://192.168.1.10:5000/api";
 let hasResolvedServer = false;
 
 export const API = axios.create({

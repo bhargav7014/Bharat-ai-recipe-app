@@ -1,21 +1,20 @@
-import React, { useEffect, useState, useContext } from "react";
+import React, { useEffect, useState, useContext, useRef } from "react";
 import {
   View,
   Text,
-  ScrollView,
   ActivityIndicator,
   StyleSheet,
   Platform,
-  Image,
   TouchableOpacity,
   Share,
   Modal,
   StatusBar,
+  Animated,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets, SafeAreaView } from "react-native-safe-area-context";
-import { API } from "../api/api";
 import { FavoritesContext } from "../context/FavoritesContext";
+import { RecipesContext } from "../context/RecipesContext";
 import { theme } from "../theme/theme";
 import { showError, showSuccess } from "../utils/errorHandler";
 import { getRecipeImage } from "../utils/recipeImages";
@@ -24,30 +23,72 @@ export default function RecipeDetails({ route, navigation }) {
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, Platform.OS === "android" ? 16 : 10);
   const { recipeId } = route.params;
+
+  const { getRecipeById, recordView, incrementCooked } = useContext(RecipesContext);
+  const { favorites, toggleFavorite } = useContext(FavoritesContext);
+
   const [recipe, setRecipe] = useState(null);
   const [loading, setLoading] = useState(true);
   const [servings, setServings] = useState(2);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [cookingModeVisible, setCookingModeVisible] = useState(false);
   const [completedSteps, setCompletedSteps] = useState({});
+  const [checkedIngredients, setCheckedIngredients] = useState({});
 
-  const { favorites, toggleFavorite } = useContext(FavoritesContext);
+  // Cooking Mode Step Timer
+  const [timerSeconds, setTimerSeconds] = useState(0);
+  const [timerRunning, setTimerRunning] = useState(false);
+
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const heartScale = useRef(new Animated.Value(1)).current;
+
   const isFavorite = favorites.includes(recipeId);
 
-  const fetchRecipe = async () => {
-    try {
-      const res = await API.get(`/recipes/${recipeId}`);
-      setRecipe(res.data);
-      setLoading(false);
-    } catch (err) {
-      setLoading(false);
-      showError(err, "Failed to load recipe details");
+  useEffect(() => {
+    let mounted = true;
+    const load = async () => {
+      setLoading(true);
+      const data = await getRecipeById(recipeId);
+      if (mounted) {
+        setRecipe(data);
+        setLoading(false);
+        if (data) recordView(data);
+      }
+    };
+    load();
+    return () => {
+      mounted = false;
+    };
+  }, [recipeId, getRecipeById, recordView]);
+
+  // Countdown timer effect
+  useEffect(() => {
+    if (!timerRunning || timerSeconds <= 0) {
+      if (timerRunning && timerSeconds === 0) {
+        setTimerRunning(false);
+        showSuccess("⏰ Timer finished! Ready for the next step.");
+      }
+      return;
     }
+    const interval = setInterval(() => {
+      setTimerSeconds((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [timerRunning, timerSeconds]);
+
+  const formatTimer = (secs) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   };
 
-  useEffect(() => {
-    fetchRecipe();
-  }, [recipeId]);
+  const handleToggleFavorite = () => {
+    Animated.sequence([
+      Animated.timing(heartScale, { toValue: 1.35, duration: 110, useNativeDriver: true }),
+      Animated.spring(heartScale, { toValue: 1, friction: 4, useNativeDriver: true }),
+    ]).start();
+    toggleFavorite(recipe._id || recipe.id);
+  };
 
   const handleShare = async () => {
     if (!recipe) return;
@@ -61,11 +102,18 @@ export default function RecipeDetails({ route, navigation }) {
 
       await Share.share({
         title: recipe.name,
-        message: `Check out this delicious recipe for ${recipe.name} on CookMitra AI!\n\nCuisine: ${recipe.cuisine || "Indian"}\nTime: ${recipe.time || "30 mins"}\n\nIngredients:\n${ingredientsText}\n\nInstructions:\n${stepsText}`,
+        message: `Check out ${recipe.name} on CookMitra AI!\n\nCuisine: ${recipe.cuisine || "Indian"}\nTime: ${recipe.time || "30 mins"}\n\nIngredients:\n${ingredientsText}\n\nInstructions:\n${stepsText}`,
       });
     } catch (error) {
       showError(error, "Could not share recipe");
     }
+  };
+
+  const toggleIngredient = (index) => {
+    setCheckedIngredients((prev) => ({
+      ...prev,
+      [index]: !prev[index],
+    }));
   };
 
   const toggleStepCompleted = (index) => {
@@ -75,18 +123,15 @@ export default function RecipeDetails({ route, navigation }) {
     }));
   };
 
-  // Helper to scale ingredient quantities with servings
   const scaleQuantity = (qtyStr, factor) => {
-    if (!qtyStr) return "";
-    if (factor === 1) return qtyStr;
-
-    // Check for leading numbers or fractions like 1, 2, 1/2, 1.5
-    const match = qtyStr.match(/^(\d+(?:\.\d+)?|\d+\/\d+)\s*(.*)$/);
-    if (!match) return qtyStr;
+    if (qtyStr === null || qtyStr === undefined || qtyStr === "") return "";
+    const str = String(qtyStr);
+    if (factor === 1) return str;
+    const match = str.match(/^(\d+(?:\.\d+)?|\d+\/\d+)\s*(.*)$/);
+    if (!match) return str;
 
     const numPart = match[1];
     const unitPart = match[2];
-
     let val = 0;
     if (numPart.includes("/")) {
       const [n, d] = numPart.split("/").map(Number);
@@ -94,9 +139,8 @@ export default function RecipeDetails({ route, navigation }) {
     } else {
       val = parseFloat(numPart);
     }
-
-    if (isNaN(val)) return qtyStr;
-    const scaled = (val * factor);
+    if (isNaN(val)) return str;
+    const scaled = val * factor;
     const displayNum = Number.isInteger(scaled) ? scaled : scaled.toFixed(1).replace(/\.0$/, "");
     return `${displayNum} ${unitPart}`.trim();
   };
@@ -127,22 +171,47 @@ export default function RecipeDetails({ route, navigation }) {
   const factor = servings / baseServings;
   const totalSteps = recipe.steps?.length || 0;
   const isAI = recipe.isAI || recipe.is_ai;
+  const checkedCount = Object.values(checkedIngredients).filter(Boolean).length;
+  const totalIngredients = recipe.ingredients?.length || 0;
+
+  const imageTranslateY = scrollY.interpolate({
+    inputRange: [-120, 0, 260],
+    outputRange: [-40, 0, 90],
+    extrapolate: "clamp",
+  });
+
+  const imageScale = scrollY.interpolate({
+    inputRange: [-120, 0],
+    outputRange: [1.22, 1],
+    extrapolate: "clamp",
+  });
 
   return (
     <View style={styles.mainContainer}>
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
-      <ScrollView
+      <Animated.ScrollView
         style={styles.scroll}
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={Animated.event(
+          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+          { useNativeDriver: true }
+        )}
         contentContainerStyle={{ paddingBottom: 160 + bottomInset }}
       >
-        {/* Immersive Top Food Image */}
+        {/* Parallax Top Food Image */}
         <View style={styles.imageWrapper}>
-          <Image source={{ uri: imageUrl }} style={styles.heroImage} resizeMode="cover" />
+          <Animated.Image
+            source={{ uri: imageUrl }}
+            style={[
+              styles.heroImage,
+              { transform: [{ translateY: imageTranslateY }, { scale: imageScale }] },
+            ]}
+            resizeMode="cover"
+          />
           <View style={styles.imageOverlay} />
 
-          {/* Top Bar Floating Buttons */}
           <SafeAreaView style={styles.topBar}>
             <TouchableOpacity
               style={styles.circleBtn}
@@ -163,19 +232,20 @@ export default function RecipeDetails({ route, navigation }) {
 
               <TouchableOpacity
                 style={[styles.circleBtn, { marginLeft: 10 }]}
-                onPress={() => toggleFavorite(recipe._id || recipe.id)}
+                onPress={handleToggleFavorite}
                 accessibilityLabel={isFavorite ? "Remove favorite" : "Add to favorites"}
               >
-                <Ionicons
-                  name={isFavorite ? "heart" : "heart-outline"}
-                  size={22}
-                  color={isFavorite ? theme.colors.heart : theme.colors.text.primary}
-                />
+                <Animated.View style={{ transform: [{ scale: heartScale }] }}>
+                  <Ionicons
+                    name={isFavorite ? "heart" : "heart-outline"}
+                    size={22}
+                    color={isFavorite ? theme.colors.heart : theme.colors.text.primary}
+                  />
+                </Animated.View>
               </TouchableOpacity>
             </View>
           </SafeAreaView>
 
-          {/* AI Badge on Image if applicable */}
           {isAI && (
             <View style={styles.floatingAIBadge}>
               <Text style={styles.floatingAIText}>✨ AI Generated Recipe</Text>
@@ -185,7 +255,6 @@ export default function RecipeDetails({ route, navigation }) {
 
         {/* Content Sheet */}
         <View style={styles.sheetContainer}>
-          {/* Title & Origin */}
           <Text style={styles.recipeTitle}>{recipe.name}</Text>
 
           <Text style={styles.cuisineSubtitle}>
@@ -210,13 +279,12 @@ export default function RecipeDetails({ route, navigation }) {
             <View style={styles.metaCard}>
               <Ionicons name="leaf-outline" size={20} color={theme.colors.secondary} />
               <Text style={styles.metaCardValue}>
-                {recipe.tags?.includes("veg") || recipe.diet === "veg" ? "Pure Veg" : "Indian"}
+                {recipe.calories ? `${recipe.calories} kcal` : recipe.diet === "veg" ? "Pure Veg" : "Indian"}
               </Text>
-              <Text style={styles.metaCardLabel}>Diet</Text>
+              <Text style={styles.metaCardLabel}>{recipe.calories ? "Calories" : "Diet"}</Text>
             </View>
           </View>
 
-          {/* Description if present */}
           {recipe.description ? (
             <View style={styles.descriptionBox}>
               <Text style={styles.descriptionText}>{recipe.description}</Text>
@@ -228,7 +296,7 @@ export default function RecipeDetails({ route, navigation }) {
             <View>
               <Text style={styles.sectionHeading}>Ingredients</Text>
               <Text style={styles.sectionSubtitle}>
-                {recipe.ingredients?.length || 0} items needed
+                {checkedCount}/{totalIngredients} ready • Tap to check off
               </Text>
             </View>
 
@@ -256,18 +324,28 @@ export default function RecipeDetails({ route, navigation }) {
             </View>
           </View>
 
-          {/* Ingredients Clean List */}
+          {/* Interactive Ingredient Checklist */}
           <View style={styles.ingredientsList}>
             {(recipe.ingredients || []).map((item, index) => {
               const scaledQty = scaleQuantity(item.quantity, factor);
+              const isChecked = !!checkedIngredients[index];
               return (
-                <View key={index} style={styles.ingredientRow}>
-                  <View style={styles.bulletDot} />
-                  <Text style={styles.ingredientQty}>
+                <TouchableOpacity
+                  key={index}
+                  style={[styles.ingredientRow, isChecked && styles.ingredientRowChecked]}
+                  onPress={() => toggleIngredient(index)}
+                  activeOpacity={0.75}
+                >
+                  <View style={[styles.checkBox, isChecked && styles.checkBoxChecked]}>
+                    {isChecked && <Ionicons name="checkmark" size={13} color="#FFFFFF" />}
+                  </View>
+                  <Text style={[styles.ingredientQty, isChecked && styles.checkedText]}>
                     {scaledQty ? `${scaledQty} — ` : ""}
                   </Text>
-                  <Text style={styles.ingredientName}>{item.name}</Text>
-                </View>
+                  <Text style={[styles.ingredientName, isChecked && styles.checkedText]}>
+                    {item.name}
+                  </Text>
+                </TouchableOpacity>
               );
             })}
           </View>
@@ -285,6 +363,8 @@ export default function RecipeDetails({ route, navigation }) {
               style={styles.cookModePill}
               onPress={() => {
                 setActiveStepIndex(0);
+                setTimerRunning(false);
+                setTimerSeconds(0);
                 setCookingModeVisible(true);
               }}
             >
@@ -293,7 +373,6 @@ export default function RecipeDetails({ route, navigation }) {
             </TouchableOpacity>
           </View>
 
-          {/* Numbered Steps List */}
           <View style={styles.stepsList}>
             {(recipe.steps || []).map((step, index) => {
               const isDone = !!completedSteps[index];
@@ -323,7 +402,6 @@ export default function RecipeDetails({ route, navigation }) {
             })}
           </View>
 
-          {/* Tags */}
           {recipe.tags && recipe.tags.length > 0 && (
             <View style={styles.tagsContainer}>
               <Text style={styles.tagsHeading}>Tags</Text>
@@ -337,15 +415,16 @@ export default function RecipeDetails({ route, navigation }) {
             </View>
           )}
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
 
-      {/* Floating Bottom Dock: Action Bar + Navigation Bar */}
+      {/* Floating Bottom Dock */}
       <View style={[styles.bottomDock, { paddingBottom: bottomInset }]}>
-        {/* Step-by-Step Cooking CTA */}
         <TouchableOpacity
           style={styles.primaryCookButton}
           onPress={() => {
             setActiveStepIndex(0);
+            setTimerRunning(false);
+            setTimerSeconds(0);
             setCookingModeVisible(true);
           }}
           activeOpacity={0.85}
@@ -358,6 +437,7 @@ export default function RecipeDetails({ route, navigation }) {
             </View>
             <Text style={styles.primaryCookButtonText}>Start Cooking Step-by-Step</Text>
           </View>
+
           {recipe?.steps?.length > 0 && (
             <View style={styles.stepBadgePill}>
               <Text style={styles.stepBadgePillText}>{recipe.steps.length} Steps</Text>
@@ -365,47 +445,31 @@ export default function RecipeDetails({ route, navigation }) {
           )}
         </TouchableOpacity>
 
-        {/* Global Bottom Navigation Bar */}
         <View style={styles.navBarRow}>
           <TouchableOpacity
             style={styles.navTabItem}
             onPress={() => navigation.navigate("Main", { screen: "Home" })}
-            activeOpacity={0.7}
-            accessibilityLabel="Home screen"
-            accessibilityRole="tab"
           >
             <Ionicons name="home-outline" size={21} color={theme.colors.text.muted} />
             <Text style={styles.navTabLabel}>Home</Text>
           </TouchableOpacity>
-
           <TouchableOpacity
             style={styles.navTabItem}
             onPress={() => navigation.navigate("Main", { screen: "Explore" })}
-            activeOpacity={0.7}
-            accessibilityLabel="Explore screen"
-            accessibilityRole="tab"
           >
             <Ionicons name="search-outline" size={21} color={theme.colors.text.muted} />
             <Text style={styles.navTabLabel}>Explore</Text>
           </TouchableOpacity>
-
           <TouchableOpacity
             style={styles.navTabItem}
             onPress={() => navigation.navigate("Main", { screen: "AI Recipe" })}
-            activeOpacity={0.7}
-            accessibilityLabel="AI Kitchen"
-            accessibilityRole="tab"
           >
             <Ionicons name="sparkles-outline" size={21} color={theme.colors.text.muted} />
             <Text style={styles.navTabLabel}>AI Kitchen</Text>
           </TouchableOpacity>
-
           <TouchableOpacity
             style={styles.navTabItem}
             onPress={() => navigation.navigate("Main", { screen: "Favorites" })}
-            activeOpacity={0.7}
-            accessibilityLabel="Favorites"
-            accessibilityRole="tab"
           >
             <Ionicons
               name={isFavorite ? "heart" : "heart-outline"}
@@ -421,13 +485,9 @@ export default function RecipeDetails({ route, navigation }) {
               Favorites
             </Text>
           </TouchableOpacity>
-
           <TouchableOpacity
             style={styles.navTabItem}
             onPress={() => navigation.navigate("Main", { screen: "Profile" })}
-            activeOpacity={0.7}
-            accessibilityLabel="Profile"
-            accessibilityRole="tab"
           >
             <Ionicons name="person-outline" size={21} color={theme.colors.text.muted} />
             <Text style={styles.navTabLabel}>Profile</Text>
@@ -435,7 +495,7 @@ export default function RecipeDetails({ route, navigation }) {
         </View>
       </View>
 
-      {/* Guided Step-by-Step Cooking Modal */}
+      {/* Guided Step-by-Step Cooking Modal with Built-in Timer */}
       <Modal
         visible={cookingModeVisible}
         animationType="slide"
@@ -443,10 +503,12 @@ export default function RecipeDetails({ route, navigation }) {
         onRequestClose={() => setCookingModeVisible(false)}
       >
         <SafeAreaView style={styles.modalSafe}>
-          {/* Modal Header */}
           <View style={styles.modalHeader}>
             <TouchableOpacity
-              onPress={() => setCookingModeVisible(false)}
+              onPress={() => {
+                setTimerRunning(false);
+                setCookingModeVisible(false);
+              }}
               style={styles.modalCloseBtn}
             >
               <Ionicons name="close" size={24} color={theme.colors.text.primary} />
@@ -464,17 +526,15 @@ export default function RecipeDetails({ route, navigation }) {
             <View style={{ width: 40 }} />
           </View>
 
-          {/* Progress Bar */}
           <View style={styles.progressBarBg}>
             <View
               style={[
                 styles.progressBarFill,
-                { width: `${((activeStepIndex + 1) / totalSteps) * 100}%` },
+                { width: `${((activeStepIndex + 1) / Math.max(totalSteps, 1)) * 100}%` },
               ]}
             />
           </View>
 
-          {/* Step Big Content */}
           <View style={styles.modalContent}>
             <View style={styles.modalStepCircle}>
               <Text style={styles.modalStepNum}>
@@ -485,17 +545,67 @@ export default function RecipeDetails({ route, navigation }) {
             <Text style={styles.modalStepText}>
               {recipe.steps ? recipe.steps[activeStepIndex] : ""}
             </Text>
+
+            {/* Built-in Step Timer */}
+            <View style={styles.timerCard}>
+              <View style={styles.timerTop}>
+                <Ionicons name="timer-outline" size={18} color={theme.colors.primary} />
+                <Text style={styles.timerLabel}>Step Timer</Text>
+                <Text style={styles.timerReadout}>{formatTimer(timerSeconds)}</Text>
+              </View>
+
+              <View style={styles.timerControls}>
+                {[
+                  { label: "+2m", secs: 120 },
+                  { label: "+5m", secs: 300 },
+                  { label: "+10m", secs: 600 },
+                ].map((preset) => (
+                  <TouchableOpacity
+                    key={preset.label}
+                    style={styles.presetBtn}
+                    onPress={() => setTimerSeconds((s) => s + preset.secs)}
+                  >
+                    <Text style={styles.presetBtnText}>{preset.label}</Text>
+                  </TouchableOpacity>
+                ))}
+
+                <TouchableOpacity
+                  style={[
+                    styles.timerPlayBtn,
+                    timerRunning && { backgroundColor: theme.colors.accentDark },
+                  ]}
+                  onPress={() => {
+                    if (timerSeconds === 0) setTimerSeconds(180);
+                    setTimerRunning((r) => !r);
+                  }}
+                >
+                  <Ionicons
+                    name={timerRunning ? "pause" : "play"}
+                    size={16}
+                    color="#FFFFFF"
+                  />
+                </TouchableOpacity>
+
+                {timerSeconds > 0 && (
+                  <TouchableOpacity
+                    style={styles.presetBtn}
+                    onPress={() => {
+                      setTimerRunning(false);
+                      setTimerSeconds(0);
+                    }}
+                  >
+                    <Ionicons name="refresh" size={15} color={theme.colors.text.secondary} />
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
           </View>
 
-          {/* Modal Bottom Controls */}
-          <View style={[styles.modalBottomControls, { paddingBottom: Math.max(bottomInset, 16) }]}>
+          <View style={styles.modalFooter}>
             <TouchableOpacity
-              style={[
-                styles.modalNavBtn,
-                activeStepIndex === 0 && styles.modalNavBtnDisabled,
-              ]}
-              onPress={() => setActiveStepIndex((i) => Math.max(0, i - 1))}
+              style={[styles.navBtn, activeStepIndex === 0 && styles.navBtnDisabled]}
               disabled={activeStepIndex === 0}
+              onPress={() => setActiveStepIndex((i) => Math.max(0, i - 1))}
             >
               <Ionicons
                 name="arrow-back"
@@ -504,7 +614,7 @@ export default function RecipeDetails({ route, navigation }) {
               />
               <Text
                 style={[
-                  styles.modalNavBtnText,
+                  styles.navBtnText,
                   activeStepIndex === 0 && { color: theme.colors.text.light },
                 ]}
               >
@@ -514,21 +624,28 @@ export default function RecipeDetails({ route, navigation }) {
 
             {activeStepIndex < totalSteps - 1 ? (
               <TouchableOpacity
-                style={styles.modalNextBtn}
-                onPress={() => setActiveStepIndex((i) => Math.min(totalSteps - 1, i + 1))}
+                style={styles.nextBtn}
+                onPress={() => {
+                  toggleStepCompleted(activeStepIndex);
+                  setActiveStepIndex((i) => i + 1);
+                }}
               >
-                <Text style={styles.modalNextBtnText}>Next Step</Text>
-                <Ionicons name="arrow-forward" size={18} color="#FFFFFF" style={{ marginLeft: 6 }} />
+                <Text style={styles.nextBtnText}>Next Step</Text>
+                <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
               </TouchableOpacity>
             ) : (
               <TouchableOpacity
-                style={[styles.modalNextBtn, { backgroundColor: theme.colors.secondary }]}
+                style={[styles.nextBtn, { backgroundColor: theme.colors.secondary }]}
                 onPress={() => {
-                  showSuccess("Great job! Dish completed 🎉");
+                  toggleStepCompleted(activeStepIndex);
+                  setTimerRunning(false);
+                  incrementCooked();
                   setCookingModeVisible(false);
+                  showSuccess("Dish complete! Bon appétit! 🎉");
                 }}
               >
-                <Text style={styles.modalNextBtnText}>Done Cooking 🎉</Text>
+                <Text style={styles.nextBtnText}>Finish Cooking</Text>
+                <Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />
               </TouchableOpacity>
             )}
           </View>
@@ -551,36 +668,35 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     backgroundColor: theme.colors.background,
-    padding: theme.spacing.lg,
+    padding: 24,
   },
   loadingText: {
     marginTop: 12,
     color: theme.colors.text.secondary,
     fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.medium,
   },
   notFoundText: {
     marginTop: 12,
-    color: theme.colors.text.primary,
     fontSize: theme.typography.fontSizes.lg,
     fontWeight: theme.typography.fontWeights.bold,
+    color: theme.colors.text.primary,
   },
   backBtnPill: {
-    marginTop: 16,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
+    marginTop: 18,
     backgroundColor: theme.colors.primary,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
     borderRadius: theme.borderRadius.full,
   },
   backBtnText: {
     color: "#FFFFFF",
-    fontWeight: theme.typography.fontWeights.bold,
+    fontWeight: "700",
   },
   imageWrapper: {
-    width: "100%",
-    height: 310,
+    height: 330,
     position: "relative",
-    backgroundColor: "#2B2118",
+    overflow: "hidden",
+    backgroundColor: "#1F211E",
   },
   heroImage: {
     width: "100%",
@@ -588,136 +704,125 @@ const styles = StyleSheet.create({
   },
   imageOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(0, 0, 0, 0.22)",
+    backgroundColor: "rgba(0,0,0,0.2)",
   },
   topBar: {
     position: "absolute",
-    top: Platform.OS === "android" ? 30 : 0,
-    left: 0,
-    right: 0,
+    top: Platform.OS === "android" ? 28 : 0,
+    left: 16,
+    right: 16,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: theme.spacing.md,
-    zIndex: 10,
-  },
-  circleBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: "rgba(255, 255, 255, 0.95)",
-    justifyContent: "center",
-    alignItems: "center",
-    ...theme.shadows.card,
   },
   rightTopButtons: {
     flexDirection: "row",
     alignItems: "center",
   },
+  circleBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: "rgba(255,255,255,0.92)",
+    justifyContent: "center",
+    alignItems: "center",
+    ...theme.shadows.card,
+  },
   floatingAIBadge: {
     position: "absolute",
-    bottom: 24,
-    left: theme.spacing.md,
-    backgroundColor: "rgba(31, 33, 30, 0.8)",
+    bottom: 42,
+    left: 20,
+    backgroundColor: theme.colors.ai,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: theme.borderRadius.full,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.25)",
   },
   floatingAIText: {
     color: "#FFFFFF",
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.semibold,
+    fontSize: 12,
+    fontWeight: "700",
   },
   sheetContainer: {
-    backgroundColor: theme.colors.card,
-    borderTopLeftRadius: theme.borderRadius.xxl,
-    borderTopRightRadius: theme.borderRadius.xxl,
-    marginTop: -20,
-    paddingHorizontal: theme.spacing.lg,
-    paddingTop: theme.spacing.lg,
-    ...theme.shadows.floating,
+    backgroundColor: theme.colors.background,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    marginTop: -28,
+    paddingHorizontal: 20,
+    paddingTop: 24,
   },
   recipeTitle: {
-    fontSize: theme.typography.fontSizes.hero,
-    fontWeight: theme.typography.fontWeights.heavy,
+    fontSize: 26,
+    fontWeight: "800",
     color: theme.colors.text.primary,
-    letterSpacing: -0.5,
-    marginBottom: 4,
+    letterSpacing: -0.4,
   },
   cuisineSubtitle: {
-    fontSize: theme.typography.fontSizes.sm,
+    fontSize: 14,
     color: theme.colors.secondary,
-    fontWeight: theme.typography.fontWeights.semibold,
-    textTransform: "uppercase",
-    letterSpacing: 0.8,
-    marginBottom: theme.spacing.md,
+    fontWeight: "600",
+    marginTop: 4,
   },
   metaCardsRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: theme.spacing.lg,
+    gap: 10,
+    marginTop: 18,
   },
   metaCard: {
     flex: 1,
-    backgroundColor: theme.colors.surfaceMuted,
+    backgroundColor: theme.colors.card,
     borderRadius: theme.borderRadius.lg,
     padding: 12,
     alignItems: "center",
-    marginHorizontal: 4,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    ...theme.shadows.subtle,
+  },
+  metaCardValue: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: theme.colors.text.primary,
+    marginTop: 5,
+    textAlign: "center",
+  },
+  metaCardLabel: {
+    fontSize: 11,
+    color: theme.colors.text.muted,
+    marginTop: 2,
+  },
+  descriptionBox: {
+    marginTop: 18,
+    backgroundColor: theme.colors.surfaceMuted,
+    padding: 14,
+    borderRadius: theme.borderRadius.lg,
     borderWidth: 1,
     borderColor: theme.colors.border,
   },
-  metaCardValue: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text.primary,
-    marginTop: 4,
-  },
-  metaCardLabel: {
-    fontSize: theme.typography.fontSizes.xxs,
-    color: theme.colors.text.muted,
-    marginTop: 2,
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
-  },
-  descriptionBox: {
-    backgroundColor: theme.colors.surfaceMuted,
-    padding: theme.spacing.md,
-    borderRadius: theme.borderRadius.md,
-    borderLeftWidth: 4,
-    borderLeftColor: theme.colors.primary,
-    marginBottom: theme.spacing.lg,
-  },
   descriptionText: {
-    fontSize: theme.typography.fontSizes.sm,
+    fontSize: 14,
+    lineHeight: 21,
     color: theme.colors.text.secondary,
-    lineHeight: 22,
-    fontStyle: "italic",
   },
   servingsHeaderRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginTop: theme.spacing.sm,
-    marginBottom: theme.spacing.md,
+    marginTop: 24,
+    marginBottom: 12,
   },
   sectionHeading: {
-    fontSize: theme.typography.fontSizes.xl,
-    fontWeight: theme.typography.fontWeights.bold,
+    fontSize: 19,
+    fontWeight: "800",
     color: theme.colors.text.primary,
-    letterSpacing: -0.3,
   },
   sectionSubtitle: {
-    fontSize: theme.typography.fontSizes.xs,
+    fontSize: 12,
     color: theme.colors.text.muted,
     marginTop: 2,
   },
   stepperContainer: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: theme.colors.surfaceMuted,
+    backgroundColor: theme.colors.card,
     borderRadius: theme.borderRadius.full,
     padding: 4,
     borderWidth: 1,
@@ -727,147 +832,154 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: theme.colors.card,
+    backgroundColor: theme.colors.primaryLight,
     justifyContent: "center",
     alignItems: "center",
-    ...theme.shadows.subtle,
   },
   stepperDisabled: {
     backgroundColor: theme.colors.surfaceMuted,
-    elevation: 0,
   },
   servingsNumber: {
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text.primary,
     paddingHorizontal: 10,
+    fontSize: 13,
+    fontWeight: "700",
+    color: theme.colors.text.primary,
   },
   ingredientsList: {
-    backgroundColor: theme.colors.surfaceMuted,
+    backgroundColor: theme.colors.card,
     borderRadius: theme.borderRadius.xl,
-    padding: theme.spacing.md,
-    marginBottom: theme.spacing.xl,
+    padding: 12,
     borderWidth: 1,
     borderColor: theme.colors.border,
   },
   ingredientRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.borderLight,
+    paddingVertical: 9,
+    paddingHorizontal: 6,
+    borderRadius: theme.borderRadius.md,
   },
-  bulletDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: theme.colors.primary,
+  ingredientRowChecked: {
+    backgroundColor: theme.colors.secondaryLight,
+  },
+  checkBox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: theme.colors.primary,
     marginRight: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkBoxChecked: {
+    backgroundColor: theme.colors.secondary,
+    borderColor: theme.colors.secondary,
   },
   ingredientQty: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.primary,
+    fontSize: 14,
+    fontWeight: "700",
+    color: theme.colors.primaryDark,
   },
   ingredientName: {
-    fontSize: theme.typography.fontSizes.md,
+    fontSize: 14,
     color: theme.colors.text.primary,
     flex: 1,
+  },
+  checkedText: {
+    textDecorationLine: "line-through",
+    color: theme.colors.text.muted,
   },
   stepsHeaderRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: theme.spacing.md,
+    marginTop: 26,
+    marginBottom: 14,
   },
   cookModePill: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: theme.colors.secondary,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: theme.borderRadius.full,
+    gap: 5,
   },
   cookModeText: {
     color: "#FFFFFF",
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.bold,
-    marginLeft: 4,
+    fontSize: 12,
+    fontWeight: "700",
   },
   stepsList: {
-    marginBottom: theme.spacing.xl,
+    gap: 12,
   },
   stepItem: {
     flexDirection: "row",
     backgroundColor: theme.colors.card,
-    borderRadius: theme.borderRadius.lg,
-    padding: theme.spacing.md,
-    marginBottom: 12,
+    padding: 14,
+    borderRadius: theme.borderRadius.xl,
     borderWidth: 1,
     borderColor: theme.colors.border,
-    ...theme.shadows.subtle,
+    alignItems: "flex-start",
   },
   stepItemDone: {
-    backgroundColor: theme.colors.surfaceMuted,
-    opacity: 0.75,
+    backgroundColor: theme.colors.secondaryLight,
+    borderColor: theme.colors.secondaryMuted,
   },
   stepNumberBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: theme.colors.primaryLight,
-    justifyContent: "center",
     alignItems: "center",
+    justifyContent: "center",
     marginRight: 12,
   },
   stepNumberBadgeDone: {
     backgroundColor: theme.colors.secondary,
   },
   stepNumberText: {
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.heavy,
+    fontSize: 12,
+    fontWeight: "800",
     color: theme.colors.primary,
   },
   stepTextContainer: {
     flex: 1,
-    justifyContent: "center",
   },
   stepText: {
-    fontSize: theme.typography.fontSizes.md,
+    fontSize: 14,
+    lineHeight: 21,
     color: theme.colors.text.primary,
-    lineHeight: 22,
   },
   stepTextDone: {
-    textDecorationLine: "line-through",
     color: theme.colors.text.muted,
+    textDecorationLine: "line-through",
   },
   tagsContainer: {
-    marginBottom: theme.spacing.lg,
+    marginTop: 24,
   },
   tagsHeading: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.bold,
-    color: theme.colors.text.secondary,
+    fontSize: 14,
+    fontWeight: "700",
+    color: theme.colors.text.primary,
     marginBottom: 8,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
   },
   tagsRow: {
     flexDirection: "row",
     flexWrap: "wrap",
+    gap: 8,
   },
   tagBadge: {
     backgroundColor: theme.colors.tag,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: theme.borderRadius.full,
-    marginRight: 8,
-    marginBottom: 8,
   },
   tagText: {
+    fontSize: 12,
     color: theme.colors.primaryDark,
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.medium,
+    fontWeight: "600",
   },
   bottomDock: {
     position: "absolute",
@@ -875,75 +987,63 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     backgroundColor: theme.colors.card,
-    paddingTop: 8,
-    paddingHorizontal: theme.spacing.md,
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
+    paddingTop: 10,
+    paddingHorizontal: 16,
     ...theme.shadows.floating,
   },
   primaryCookButton: {
-    backgroundColor: theme.colors.primary,
-    height: 48,
-    borderRadius: theme.borderRadius.xl,
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 14,
-    marginBottom: 6,
-    ...theme.shadows.subtle,
+    justifyContent: "space-between",
+    backgroundColor: theme.colors.primary,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: theme.borderRadius.full,
   },
   cookBtnLeft: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 10,
   },
   cookIconCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: "rgba(255, 255, 255, 0.2)",
-    justifyContent: "center",
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "rgba(255,255,255,0.22)",
     alignItems: "center",
-    marginRight: 10,
+    justifyContent: "center",
   },
   primaryCookButtonText: {
     color: "#FFFFFF",
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.bold,
-    letterSpacing: 0.2,
+    fontSize: 15,
+    fontWeight: "800",
   },
   stepBadgePill: {
-    backgroundColor: "rgba(255, 255, 255, 0.25)",
+    backgroundColor: "rgba(255,255,255,0.2)",
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: theme.borderRadius.full,
   },
   stepBadgePillText: {
     color: "#FFFFFF",
-    fontSize: theme.typography.fontSizes.xs,
-    fontWeight: theme.typography.fontWeights.bold,
+    fontSize: 12,
+    fontWeight: "700",
   },
   navBarRow: {
     flexDirection: "row",
-    alignItems: "center",
     justifyContent: "space-around",
-    paddingTop: 4,
-    paddingBottom: 2,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.surfaceMuted,
+    paddingTop: 10,
   },
   navTabItem: {
-    flex: 1,
     alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 3,
-    minHeight: 42,
   },
   navTabLabel: {
     fontSize: 10,
-    fontWeight: "600",
     color: theme.colors.text.muted,
     marginTop: 2,
-    letterSpacing: 0.2,
+    fontWeight: "600",
   },
   modalSafe: {
     flex: 1,
@@ -953,105 +1053,173 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
   modalCloseBtn: {
     width: 40,
     height: 40,
-    justifyContent: "center",
+    borderRadius: 20,
+    backgroundColor: theme.colors.card,
     alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: theme.colors.border,
   },
   modalTitleContainer: {
-    alignItems: "center",
     flex: 1,
+    alignItems: "center",
+    paddingHorizontal: 10,
   },
   modalRecipeName: {
-    fontSize: theme.typography.fontSizes.sm,
-    fontWeight: theme.typography.fontWeights.bold,
+    fontSize: 16,
+    fontWeight: "800",
     color: theme.colors.text.primary,
   },
   modalStepProgress: {
-    fontSize: theme.typography.fontSizes.xxs,
-    fontWeight: theme.typography.fontWeights.bold,
+    fontSize: 11,
+    fontWeight: "700",
     color: theme.colors.primary,
-    letterSpacing: 0.8,
     marginTop: 2,
+    letterSpacing: 0.8,
   },
   progressBarBg: {
-    height: 4,
+    height: 6,
     backgroundColor: theme.colors.border,
-    width: "100%",
+    marginHorizontal: 20,
+    borderRadius: 3,
+    overflow: "hidden",
   },
   progressBarFill: {
     height: "100%",
     backgroundColor: theme.colors.primary,
+    borderRadius: 3,
   },
   modalContent: {
     flex: 1,
-    padding: theme.spacing.xl,
     justifyContent: "center",
     alignItems: "center",
+    paddingHorizontal: 24,
   },
   modalStepCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     backgroundColor: theme.colors.primaryLight,
-    justifyContent: "center",
     alignItems: "center",
-    marginBottom: theme.spacing.xl,
+    justifyContent: "center",
+    marginBottom: 22,
     borderWidth: 2,
     borderColor: theme.colors.primary,
   },
   modalStepNum: {
-    fontSize: theme.typography.fontSizes.hero,
-    fontWeight: theme.typography.fontWeights.heavy,
+    fontSize: 24,
+    fontWeight: "800",
     color: theme.colors.primary,
   },
   modalStepText: {
-    fontSize: theme.typography.fontSizes.xl,
-    fontWeight: theme.typography.fontWeights.medium,
+    fontSize: 20,
+    lineHeight: 30,
+    fontWeight: "600",
     color: theme.colors.text.primary,
     textAlign: "center",
-    lineHeight: 32,
   },
-  modalBottomControls: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    padding: theme.spacing.lg,
+  timerCard: {
+    marginTop: 28,
+    width: "100%",
     backgroundColor: theme.colors.card,
-    borderTopWidth: 1,
+    borderRadius: theme.borderRadius.xl,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    ...theme.shadows.subtle,
+  },
+  timerTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+  },
+  timerLabel: {
+    flex: 1,
+    marginLeft: 8,
+    fontSize: 14,
+    fontWeight: "700",
+    color: theme.colors.text.primary,
+  },
+  timerReadout: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: theme.colors.primary,
+  },
+  timerControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  presetBtn: {
+    backgroundColor: theme.colors.surfaceMuted,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: theme.borderRadius.full,
+    borderWidth: 1,
     borderColor: theme.colors.border,
   },
-  modalNavBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: theme.borderRadius.lg,
-    backgroundColor: theme.colors.surfaceMuted,
-  },
-  modalNavBtnDisabled: {
-    opacity: 0.4,
-  },
-  modalNavBtnText: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.semibold,
+  presetBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
     color: theme.colors.text.primary,
-    marginLeft: 6,
   },
-  modalNextBtn: {
+  timerPlayBtn: {
+    marginLeft: "auto",
+    backgroundColor: theme.colors.primary,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalFooter: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    gap: 12,
+  },
+  navBtn: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: theme.colors.primary,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: theme.borderRadius.lg,
+    justifyContent: "center",
+    paddingVertical: 14,
+    paddingHorizontal: 18,
+    borderRadius: theme.borderRadius.full,
+    backgroundColor: theme.colors.card,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    gap: 6,
   },
-  modalNextBtnText: {
-    fontSize: theme.typography.fontSizes.md,
-    fontWeight: theme.typography.fontWeights.bold,
+  navBtnDisabled: {
+    opacity: 0.5,
+  },
+  navBtnText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: theme.colors.text.primary,
+  },
+  nextBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.primary,
+    paddingVertical: 14,
+    borderRadius: theme.borderRadius.full,
+    gap: 8,
+    ...theme.shadows.card,
+  },
+  nextBtnText: {
     color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "800",
   },
 });

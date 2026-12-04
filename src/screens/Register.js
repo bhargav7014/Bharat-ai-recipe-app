@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useContext } from "react";
 import {
   View,
   Text,
@@ -10,16 +10,19 @@ import {
   Platform,
   StatusBar,
   ScrollView,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { API } from "../api/api";
 import { supabase } from "../api/supabase";
 import { saveUserSession } from "../storage/storage";
+import { FavoritesContext } from "../context/FavoritesContext";
 import { theme } from "../theme/theme";
 import { showError, showSuccess } from "../utils/errorHandler";
 
 export default function Register({ navigation }) {
+  const { reloadFavorites } = useContext(FavoritesContext);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -110,6 +113,7 @@ export default function Register({ navigation }) {
           profile,
           userId: profile.userId,
         });
+        await reloadFavorites();
 
         setLoading(false);
         showSuccess("Registration successful!");
@@ -138,10 +142,11 @@ export default function Register({ navigation }) {
         >
           {/* Header */}
           <View style={styles.header}>
-            <View style={styles.logoBadge}>
-              <Text style={styles.logoEmoji}>✨</Text>
-            </View>
-            <Text style={styles.brandTitle}>CookMitra AI</Text>
+            <Image
+              source={require("../../assets/logo.png")}
+              style={styles.brandLogo}
+              resizeMode="cover"
+            />
             <Text style={styles.title}>Create Account</Text>
             <Text style={styles.subtitle}>
               Join thousands of Indian food lovers cooking smart with AI.
@@ -264,20 +269,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: theme.spacing.xl,
   },
-  logoBadge: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: theme.colors.primaryLight,
-    borderWidth: 2,
-    borderColor: theme.colors.primary,
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 12,
+  brandLogo: {
+    width: 84,
+    height: 84,
+    borderRadius: 20,
+    alignSelf: "center",
+    marginBottom: 16,
     ...theme.shadows.subtle,
-  },
-  logoEmoji: {
-    fontSize: 34,
   },
   brandTitle: {
     fontSize: theme.typography.fontSizes.sm,
