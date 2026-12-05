@@ -1,6 +1,7 @@
 import NetInfo from "@react-native-community/netinfo";
 import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet } from "react-native";
+import * as Updates from "expo-updates";
 import AppNavigation from "./src/navigation/AppNavigation";
 import { NavigationContainer } from "@react-navigation/native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -19,6 +20,23 @@ export default function App() {
       setIsConnected(state.isConnected ?? true);
     });
     return () => unsubscribe();
+  }, []);
+
+  // Automatically fetch and apply OTA updates on launch in APK/production builds
+  useEffect(() => {
+    if (__DEV__) return;
+    const applyOTA = async () => {
+      try {
+        const update = await Updates.checkForUpdateAsync();
+        if (update.isAvailable) {
+          await Updates.fetchUpdateAsync();
+          await Updates.reloadAsync();
+        }
+      } catch {
+        // Ignore network/offline update check errors
+      }
+    };
+    applyOTA();
   }, []);
 
   return (

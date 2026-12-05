@@ -335,11 +335,16 @@ export default function GenerateRecipe({ navigation }) {
     startDotAnimation();
 
     try {
+      const qLower = userInput.toLowerCase().trim();
+      const isGreeting = /^(hi+|hello+|hey+|namaste|hlo|hola|yo|how are you|good morning|good evening)\b/i.test(qLower);
+
       const isRecipeQuery =
-        userInput.toLowerCase().includes("recipe") ||
-        userInput.toLowerCase().includes("cook") ||
-        userInput.toLowerCase().includes("make") ||
-        userInput.split(",").length > 1;
+        !isGreeting &&
+        (qLower.includes("recipe") ||
+          qLower.includes("cook") ||
+          qLower.includes("make") ||
+          qLower.includes("how to") ||
+          userInput.split(",").length > 1);
 
       if (isRecipeQuery) {
         const cleanedQuery = userInput
@@ -350,15 +355,16 @@ export default function GenerateRecipe({ navigation }) {
           .map((i) => i.trim())
           .filter(Boolean);
         const payload = {
+          query: cleanedQuery || userInput,
           ingredients: ingredientsArr.length > 0 ? ingredientsArr : [userInput],
-          cuisine: "Indian",
-          diet: "vegetarian",
-          timeLimit: "30 minutes",
+          cuisine: selectedCuisine || "Indian",
+          diet: (selectedDiet || "vegetarian").toLowerCase(),
+          timeLimit: selectedTime || "30 minutes",
         };
 
         let rawRecipe;
         try {
-          const res = await API.post("/ai/generate", payload, { timeout: 30000 });
+          const res = await API.post("/ai/generate", payload, { timeout: 35000 });
           rawRecipe = res.data;
         } catch {
           rawRecipe = buildOfflineChefRecipe(
@@ -377,24 +383,21 @@ export default function GenerateRecipe({ navigation }) {
         });
       } else {
         let reply;
-        const q = userInput.toLowerCase().trim();
-        const isGreeting = /^(hi+|hello+|hey+|namaste|hlo|hola|yo)\b/i.test(q);
-
-        if (isGreeting) {
-          reply =
-            "👋 Namaste! How can I help in the kitchen today? Ask me for any dish (like 'Paneer Butter Masala' or 'Maggi recipe') or list your ingredients separated by commas!";
-        } else {
-          try {
-            const res = await API.post("/chat/ask", { message: userInput }, { timeout: 30000 });
-            reply = res.data?.reply;
-          } catch {
+        try {
+          const res = await API.post("/chat/ask", { message: userInput }, { timeout: 30000 });
+          reply = res.data?.reply;
+        } catch {
+          if (isGreeting) {
+            reply =
+              "👋 Namaste! How can I help in the kitchen today? Ask me for any dish (like 'Paneer Butter Masala' or 'Maggi recipe') or list your ingredients separated by commas!";
+          } else {
             const matched =
-              q.length >= 3
+              qLower.length >= 3
                 ? (recipes || []).find(
                     (r) =>
-                      r.name?.toLowerCase().includes(q) ||
-                      r.cuisine?.toLowerCase().includes(q) ||
-                      r.tags?.some((t) => q.includes(t.toLowerCase()))
+                      r.name?.toLowerCase().includes(qLower) ||
+                      r.cuisine?.toLowerCase().includes(qLower) ||
+                      r.tags?.some((t) => qLower.includes(t.toLowerCase()))
                   )
                 : null;
             reply = matched
