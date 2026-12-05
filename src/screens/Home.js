@@ -192,7 +192,7 @@ export default function Home({ navigation }) {
               </Text>
             </View>
           </View>
-          <Text style={styles.subtitleText}>What are you craving today?</Text>
+          <Text style={styles.subtitleText}>Discover 170+ veg recipes & AI magic ✨</Text>
         </View>
 
         <TouchableOpacity

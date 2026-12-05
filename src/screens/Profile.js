@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import * as Updates from "expo-updates";
 import { supabase } from "../api/supabase";
 import {
   getUserSession,
@@ -80,6 +81,25 @@ export default function Profile({ navigation }) {
   const handleClearCache = async () => {
     await clearCaches();
     showSuccess("Cache cleared & fresh recipes synced!");
+  };
+
+  const handleCheckUpdate = async () => {
+    try {
+      if (__DEV__) {
+        showSuccess("OTA updates run in built APK/production builds");
+        return;
+      }
+      const update = await Updates.checkForUpdateAsync();
+      if (update.isAvailable) {
+        showSuccess("Downloading latest update...");
+        await Updates.fetchUpdateAsync();
+        await Updates.reloadAsync();
+      } else {
+        showSuccess("You are on the latest version! ✨");
+      }
+    } catch (err) {
+      showError(err, "Could not check for updates");
+    }
   };
 
   const handleLogout = () => {
@@ -258,6 +278,19 @@ export default function Profile({ navigation }) {
               </View>
               <Ionicons name="chevron-forward" size={18} color={theme.colors.text.light} />
             </TouchableOpacity>
+
+            <View style={styles.divider} />
+
+            <TouchableOpacity style={styles.listRow} onPress={handleCheckUpdate}>
+              <View style={styles.listIconContainer}>
+                <Ionicons name="cloud-download-outline" size={20} color={theme.colors.secondary} />
+              </View>
+              <View style={styles.listContent}>
+                <Text style={styles.listTitle}>Check for App Updates</Text>
+                <Text style={styles.listSubtitle}>Pull latest OTA update instantly</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={theme.colors.text.light} />
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -313,7 +346,7 @@ export default function Profile({ navigation }) {
             style={styles.footerLogo}
             resizeMode="contain"
           />
-          <Text style={styles.versionText}>Version 2.0 • 2026 Edition</Text>
+          <Text style={styles.versionText}>Version 2.1 • Live OTA Updates ✨</Text>
         </View>
       </ScrollView>
     </SafeAreaView>

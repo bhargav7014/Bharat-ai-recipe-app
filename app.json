@@ -32,8 +32,22 @@
         "projectId": "7bdbc274-f39d-41ec-a5a4-2581fff81c93"
       }
     },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/7bdbc274-f39d-41ec-a5a4-2581fff81c93"
+    },
     "plugins": [
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FFF9F2",
+          "image": "./assets/splash.png",
+          "imageWidth": 200
+        }
+      ]
     ]
   }
 }

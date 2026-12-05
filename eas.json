@@ -10,12 +10,20 @@
     },
     "preview": {
       "distribution": "internal",
+      "channel": "preview",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_ONLINE_API_URL": "https://app-backend-1s3q.onrender.com/api"
       }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "channel": "production",
+      "env": {
+        "EXPO_PUBLIC_ONLINE_API_URL": "https://app-backend-1s3q.onrender.com/api"
+      }
     }
   },
   "submit": {

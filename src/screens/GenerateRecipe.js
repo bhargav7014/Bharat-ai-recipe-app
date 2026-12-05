@@ -342,24 +342,66 @@ export default function GenerateRecipe({ navigation }) {
         userInput.split(",").length > 1;
 
       if (isRecipeQuery) {
-        const ingredientsArr = userInput.split(",").map((i) => i.trim());
+        const cleanedQuery = userInput
+          .replace(/\b(recipe|recipes|cook|make|how to|please|give me|for)\b/gi, "")
+          .trim();
+        const ingredientsArr = cleanedQuery
+          .split(",")
+          .map((i) => i.trim())
+          .filter(Boolean);
         const payload = {
-          ingredients: ingredientsArr,
+          ingredients: ingredientsArr.length > 0 ? ingredientsArr : [userInput],
           cuisine: "Indian",
           diet: "vegetarian",
           timeLimit: "30 minutes",
         };
-        const res = await API.post("/ai/generate", payload);
-        const savedRecipe = (await addAIRecipe(res.data)) || res.data;
 
+        let rawRecipe;
+        try {
+          const res = await API.post("/ai/generate", payload, { timeout: 30000 });
+          rawRecipe = res.data;
+        } catch {
+          rawRecipe = buildOfflineChefRecipe(
+            payload.ingredients,
+            selectedCuisine,
+            selectedDiet,
+            selectedTime
+          );
+        }
+
+        const savedRecipe = (await addAIRecipe(rawRecipe)) || rawRecipe;
         setMessages((prev) => {
           const updated = [...prev, { role: "assistant", type: "recipe", recipe: savedRecipe }];
           saveChatHistory(userId, updated);
           return updated;
         });
       } else {
-        const res = await API.post("/chat/ask", { message: userInput });
-        const reply = res.data.reply;
+        let reply;
+        const q = userInput.toLowerCase().trim();
+        const isGreeting = /^(hi+|hello+|hey+|namaste|hlo|hola|yo)\b/i.test(q);
+
+        if (isGreeting) {
+          reply =
+            "👋 Namaste! How can I help in the kitchen today? Ask me for any dish (like 'Paneer Butter Masala' or 'Maggi recipe') or list your ingredients separated by commas!";
+        } else {
+          try {
+            const res = await API.post("/chat/ask", { message: userInput }, { timeout: 30000 });
+            reply = res.data?.reply;
+          } catch {
+            const matched =
+              q.length >= 3
+                ? (recipes || []).find(
+                    (r) =>
+                      r.name?.toLowerCase().includes(q) ||
+                      r.cuisine?.toLowerCase().includes(q) ||
+                      r.tags?.some((t) => q.includes(t.toLowerCase()))
+                  )
+                : null;
+            reply = matched
+              ? `👨‍🍳 Chef Mitra: Here's a great match — ${matched.name} (${matched.time || "25 mins"}, ${matched.cuisine}).\n\n${matched.description || ""}\n\nKey ingredients: ${(matched.ingredients || []).slice(0, 4).map((i) => i.name).join(", ")}.`
+              : `👨‍🍳 Chef Mitra: I couldn't reach the live AI server just now, but you can ask for any dish like "Maggi recipe" or switch to AI Kitchen Studio above to craft a full recipe!`;
+          }
+        }
 
         setMessages((prev) => {
           const updated = [...prev, { role: "assistant", text: reply }];
@@ -371,7 +413,10 @@ export default function GenerateRecipe({ navigation }) {
       showError(err, "Failed to get AI response");
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", text: "❌ Something went wrong. Try again." },
+        {
+          role: "assistant",
+          text: "👨‍🍳 Chef Mitra is currently in offline mode. Try typing ingredients separated by commas (e.g. 'paneer, peas') for an instant recipe!",
+        },
       ]);
     } finally {
       stopDotAnimation();
