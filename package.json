@@ -8,7 +8,10 @@
     "dev": "bun --bun expo start",
     "android": "bun --bun expo start --android",
     "ios": "bun --bun expo start --ios",
-    "web": "bun --bun expo start --web"
+    "web": "bun --bun expo start --web",
+    "bump:patch": "node scripts/bump-version.js patch",
+    "bump:minor": "node scripts/bump-version.js minor",
+    "bump:major": "node scripts/bump-version.js major"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

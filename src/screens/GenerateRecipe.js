@@ -206,6 +206,75 @@ export default function GenerateRecipe({ navigation }) {
         )
       : ingredients;
     const finalIngs = filteredIngs.length > 0 ? filteredIngs : ["Paneer", "Tomatoes"];
+    const joinedQuery = finalIngs.join(" ").toLowerCase();
+
+    // Realistic dish-specific templates for popular quick dishes when offline
+    if (joinedQuery.includes("maggi") || joinedQuery.includes("noodle")) {
+      const hasCheese = joinedQuery.includes("cheese");
+      const title = hasCheese ? "Creamy Street-Style Cheese Maggi" : "Masala Veg Maggi";
+      return {
+        _id: `ai-local-${Date.now()}`,
+        id: `ai-local-${Date.now()}`,
+        name: title,
+        region: "Pan-Indian",
+        cuisine: "Street Food",
+        time: "10 mins",
+        difficulty: "Easy",
+        diet: targetDiet,
+        isAI: true,
+        description: hasCheese
+          ? "Hot, slurpy masala Maggi noodles loaded with melted cheddar/mozzarella cheese, butter, and sweet corn."
+          : "Classic steaming hot Maggi noodles tossed with sautéed veggies, butter, and aromatic tastemaker masala.",
+        ingredients: [
+          { name: "Maggi instant noodles", quantity: "1 pack" },
+          { name: "Maggi Tastemaker masala", quantity: "1 sachet" },
+          ...(hasCheese ? [{ name: "Grated cheese or cheese slice", quantity: "1/3 cup" }] : []),
+          { name: "Butter", quantity: "1 tbsp" },
+          { name: "Finely chopped capsicum & sweet corn", quantity: "1/3 cup" },
+          { name: "Water", quantity: "1.5 cups" },
+        ],
+        steps: [
+          "Heat butter in a pan on medium flame and sauté finely chopped capsicum and sweet corn for 1–2 minutes.",
+          "Pour in 1.5 cups of water and bring it to a gentle boil.",
+          "Break the Maggi noodle cake into the boiling water and stir in the Tastemaker masala.",
+          "Cook for 2–3 minutes, stirring occasionally, until the noodles are tender and saucy.",
+          ...(hasCheese
+            ? ["Lower the flame, fold in grated cheese or place a cheese slice on top, cover for 1 minute until melted, and serve hot."]
+            : ["Garnish with fresh coriander or chili flakes and serve piping hot."]),
+        ],
+        tags: ["Street Food", "Quick Meals", "Snacks", "Veg", "AI Crafted"],
+      };
+    }
+
+    if (joinedQuery.includes("pasta") || joinedQuery.includes("macaroni")) {
+      return {
+        _id: `ai-local-${Date.now()}`,
+        id: `ai-local-${Date.now()}`,
+        name: joinedQuery.includes("cheese") ? "Creamy Cheesy Masala Pasta" : "Veg Masala Pasta",
+        region: "Indo-Italian",
+        cuisine: "Italian",
+        time: "20 mins",
+        difficulty: "Easy",
+        diet: targetDiet,
+        isAI: true,
+        description: "Al dente pasta tossed in a rich, savory tomato-herb butter sauce with sautéed vegetables and melted cheese.",
+        ingredients: [
+          { name: "Penne or macaroni pasta", quantity: "1.5 cups" },
+          { name: "Tomato puree & chili flakes", quantity: "1 cup" },
+          { name: "Capsicum & sweet corn, diced", quantity: "1/2 cup" },
+          { name: "Butter & grated cheese", quantity: "2 tbsp" },
+          { name: "Oregano & black pepper", quantity: "1 tsp" },
+        ],
+        steps: [
+          "Boil pasta in salted water for 8–10 minutes until al dente, then drain and reserve 1/4 cup pasta water.",
+          "Melt butter in a pan and sauté diced capsicum and sweet corn for 2 minutes.",
+          "Add tomato puree, oregano, chili flakes, and salt; simmer for 3–4 minutes.",
+          "Toss in the boiled pasta with a splash of pasta water, melt grated cheese on top, and serve hot.",
+        ],
+        tags: ["Italian", "Quick Meals", "Snacks", "Veg", "AI Crafted"],
+      };
+    }
+
     const mainItem = finalIngs[0] || "Vegetables";
     const styleFlavors = {
       bengali: "panch phoron, mustard oil & ginger",
@@ -219,7 +288,7 @@ export default function GenerateRecipe({ navigation }) {
     return {
       _id: `ai-local-${Date.now()}`,
       id: `ai-local-${Date.now()}`,
-      name: `${cuisine} Style ${mainItem} Masala`,
+      name: `${cuisine} Style ${mainItem} Special`,
       region: cuisine === "Bengali" ? "West Bengal" : cuisine === "Gujarati" ? "Gujarat" : cuisine,
       cuisine: cuisine || "Indian",
       time: timeLimit || "30 mins",
@@ -228,16 +297,16 @@ export default function GenerateRecipe({ navigation }) {
       isAI: true,
       description: `An authentic ${diet.toLowerCase()} ${cuisine} dish crafted with ${finalIngs.join(", ")} and tempered with ${aromatics}.`,
       ingredients: [
-        ...finalIngs.map((item) => ({ name: item, quantity: "1 cup" })),
+        ...finalIngs.map((item) => ({ name: item, quantity: "as needed" })),
         { name: `Aromatics (${aromatics})`, quantity: "1 tbsp" },
-        { name: "Cooking oil or ghee", quantity: "2 tbsp" },
+        { name: "Cooking oil or butter", quantity: "2 tbsp" },
       ],
       steps: [
-        `Wash, prep, and chop ${finalIngs.join(", ")} evenly.`,
-        `Heat 2 tbsp oil or ghee in a kadai and temper with ${aromatics} until fragrant.`,
-        `Add ${finalIngs.join(", ")}, turmeric, and salt; sauté on medium heat for 6–8 minutes.`,
-        `Cover and simmer for 8–10 minutes until tender and rich.`,
-        "Garnish with fresh coriander and serve hot with steamed rice or roti.",
+        `Prepare and measure ${finalIngs.join(", ")} (wash and dice any fresh vegetables, and keep dairy/spices ready).`,
+        `Heat 2 tbsp oil or butter in a pan and temper with ${aromatics} until fragrant.`,
+        `Add the prepared ${finalIngs.join(", ")}, season with turmeric and salt, and cook on medium heat for 6–8 minutes.`,
+        "Cover and simmer gently for 5–8 minutes until tender and flavors come together.",
+        "Garnish with fresh coriander and serve hot.",
       ],
       tags: [cuisine, diet, "Veg", "AI Crafted"],
     };
@@ -337,14 +406,17 @@ export default function GenerateRecipe({ navigation }) {
     try {
       const qLower = userInput.toLowerCase().trim();
       const isGreeting = /^(hi+|hello+|hey+|namaste|hlo|hola|yo|how are you|good morning|good evening)\b/i.test(qLower);
+      const isGeneralQuestion = /\b(what|why|when|where|which|can you|substitute|tip|tips|calories|healthy|difference)\b/i.test(qLower) && !qLower.includes("recipe");
 
       const isRecipeQuery =
         !isGreeting &&
+        !isGeneralQuestion &&
         (qLower.includes("recipe") ||
           qLower.includes("cook") ||
           qLower.includes("make") ||
           qLower.includes("how to") ||
-          userInput.split(",").length > 1);
+          userInput.split(",").length > 1 ||
+          userInput.trim().split(/\s+/).length <= 5);
 
       if (isRecipeQuery) {
         const cleanedQuery = userInput

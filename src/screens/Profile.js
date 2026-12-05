@@ -24,6 +24,7 @@ import {
 import { FavoritesContext } from "../context/FavoritesContext";
 import { RecipesContext } from "../context/RecipesContext";
 import { theme } from "../theme/theme";
+import { APP_VERSION } from "../constants/version";
 import { showSuccess, showError } from "../utils/errorHandler";
 
 const DIET_OPTIONS = ["Vegetarian", "Vegan", "High Protein", "Jain"];
@@ -346,7 +347,7 @@ export default function Profile({ navigation }) {
             style={styles.footerLogo}
             resizeMode="contain"
           />
-          <Text style={styles.versionText}>Version 2.1 • Live OTA Updates ✨</Text>
+          <Text style={styles.versionText}>Version {APP_VERSION} • Live OTA Updates ✨</Text>
         </View>
       </ScrollView>
     </SafeAreaView>
