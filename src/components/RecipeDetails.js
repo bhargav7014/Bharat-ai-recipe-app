@@ -22,7 +22,7 @@ import { getRecipeImage } from "../utils/recipeImages";
 export default function RecipeDetails({ route, navigation }) {
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, Platform.OS === "android" ? 16 : 10);
-  const { recipeId } = route.params;
+  const { recipeId, recipe: initialRecipe } = route.params || {};
 
   const { getRecipeById, recordView, incrementCooked } = useContext(RecipesContext);
   const { favorites, toggleFavorite } = useContext(FavoritesContext);
@@ -47,12 +47,20 @@ export default function RecipeDetails({ route, navigation }) {
   useEffect(() => {
     let mounted = true;
     const load = async () => {
-      setLoading(true);
+      if (initialRecipe) {
+        setRecipe(initialRecipe);
+        setLoading(false);
+        recordView(initialRecipe);
+      } else {
+        setLoading(true);
+      }
       const data = await getRecipeById(recipeId);
       if (mounted) {
-        setRecipe(data);
+        if (data) {
+          setRecipe(data);
+          recordView(data);
+        }
         setLoading(false);
-        if (data) recordView(data);
       }
     };
     load();

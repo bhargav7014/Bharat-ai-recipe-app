@@ -96,14 +96,16 @@ export const clearFavorites = async (userId) => {
 // ==========================================
 // RECIPES & DETAILS CACHE (Stale-While-Revalidate)
 // ==========================================
+export const PROMPT_CACHE_VERSION = "v3";
+
 const CACHE_KEYS = {
   RECIPES: "cache_recipes_v1",
   POPULAR: "cache_popular_v1",
-  AI_RECIPES: "cache_ai_recipes_v1",
+  AI_RECIPES: `cache_ai_recipes_${PROMPT_CACHE_VERSION}`,
   RECENTLY_VIEWED: "cache_recently_viewed_v1",
   RECENT_SEARCHES: "cache_recent_searches_v1",
   COOKED_COUNT: "cache_cooked_count_v1",
-  RECIPE_DETAIL_PREFIX: "cache_recipe_detail_",
+  RECIPE_DETAIL_PREFIX: `cache_recipe_detail_${PROMPT_CACHE_VERSION}_`,
 };
 
 export const saveCachedRecipes = async (recipes) => {
@@ -250,6 +252,7 @@ export const clearRecipeCaches = async () => {
     const cacheKeys = allKeys.filter(
       (k) =>
         k.startsWith("cache_recipe") ||
+        k.startsWith("cache_ai_recipes") ||
         k === CACHE_KEYS.RECIPES ||
         k === CACHE_KEYS.POPULAR ||
         k === CACHE_KEYS.RECENTLY_VIEWED

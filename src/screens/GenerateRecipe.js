@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useContext } from "react";
+import React, { useState, useRef, useEffect, useContext, useMemo } from "react";
 import {
   View,
   Text,
@@ -19,7 +19,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { API } from "../api/api";
 import { RecipesContext } from "../context/RecipesContext";
-import { getUserSession, getChatHistory, saveChatHistory } from "../storage/storage";
+import { getUserSession, getChatHistory, saveChatHistory, clearChatHistory } from "../storage/storage";
 import { theme } from "../theme/theme";
 import { showError, showSuccess } from "../utils/errorHandler";
 import ChatBubble from "../components/ChatBubble";
@@ -78,6 +78,7 @@ export default function GenerateRecipe({ navigation }) {
   const [messages, setMessages] = useState([]);
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
+  const [selectedDay, setSelectedDay] = useState("All");
 
   const dot = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -90,7 +91,7 @@ export default function GenerateRecipe({ navigation }) {
   const loadUserAndChat = async () => {
     const u = await getUserSession();
     setUser(u);
-    const userId = u?.profile?.userId || u?._id;
+    const userId = u?.profile?.userId || u?._id || "guest";
     const saved = await getChatHistory(userId);
 
     setMessages(
@@ -100,9 +101,55 @@ export default function GenerateRecipe({ navigation }) {
             {
               role: "assistant",
               text: "👋 Namaste! I am your AI Chef Mitra. Tell me what ingredients you have, or ask any cooking question!",
+              createdAt: new Date().toISOString(),
             },
           ]
     );
+  };
+
+  const getDayKey = (iso) => {
+    const d = iso ? new Date(iso) : new Date();
+    if (isNaN(d.getTime())) return "Earlier";
+    const today = new Date();
+    const yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
+    if (d.toDateString() === today.toDateString()) return "Today";
+    if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+    return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  };
+
+  const formatMsgTime = (iso) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  };
+
+  const dayTabs = useMemo(() => {
+    const days = [];
+    for (const m of messages) {
+      const k = getDayKey(m.createdAt);
+      if (!days.includes(k)) days.push(k);
+    }
+    return ["All", ...days];
+  }, [messages]);
+
+  const displayedMessages = useMemo(() => {
+    if (selectedDay === "All") return messages;
+    return messages.filter((m) => getDayKey(m.createdAt) === selectedDay);
+  }, [messages, selectedDay]);
+
+  const handleClearChat = async () => {
+    const userId = user?.profile?.userId || user?._id || "guest";
+    await clearChatHistory(userId);
+    setSelectedDay("All");
+    setMessages([
+      {
+        role: "assistant",
+        text: "👋 Namaste! I am your AI Chef Mitra. Tell me what ingredients you have, or ask any cooking question!",
+        createdAt: new Date().toISOString(),
+      },
+    ]);
   };
 
   // Pulse animation for AI CTA
@@ -141,178 +188,30 @@ export default function GenerateRecipe({ navigation }) {
     setCustomIngredient("");
   };
 
-  const buildOfflineChefRecipe = (ingredients, cuisine, diet, timeLimit) => {
-    const lowerIngs = ingredients.map((i) => i.toLowerCase().trim());
-    const targetCuisine = (cuisine || "Indian").toLowerCase();
-    const targetDiet = (diet || "vegetarian").toLowerCase();
-    const isJain = targetDiet.includes("jain");
-
-    // Score curated recipes by cuisine, diet, and ingredient match
-    let bestMatch = null;
-    let bestScore = 0;
-
-    for (const r of recipes || []) {
-      const rCuisine = (r.cuisine || "").toLowerCase();
-      const rRegion = (r.region || "").toLowerCase();
-      const rTags = (r.tags || []).map((t) => t.toLowerCase());
-      const ingNames = (r.ingredients || []).map((ing) =>
-        (typeof ing === "string" ? ing : ing?.name || "").toLowerCase()
-      );
-
-      // Strictly exclude onion/garlic/potato if Jain
-      if (
-        isJain &&
-        ingNames.some((n) => n.includes("onion") || n.includes("garlic") || n.includes("potato"))
-      ) {
-        continue;
-      }
-
-      let score = 0;
-      const cuisineMatches =
-        targetCuisine === "indian" ||
-        rCuisine.includes(targetCuisine) ||
-        rRegion.includes(targetCuisine) ||
-        rTags.some((t) => t.includes(targetCuisine));
-
-      if (targetCuisine !== "indian" && !cuisineMatches) {
-        continue; // Never return Masala Dosa when user asked for Bengali/Gujarati/Mughlai!
-      }
-      if (cuisineMatches && targetCuisine !== "indian") score += 50;
-
-      const ingMatches = lowerIngs.filter((u) =>
-        ingNames.some((n) => n.includes(u) || u.includes(n))
-      ).length;
-      score += ingMatches * 12;
-
-      if (score > bestScore) {
-        bestScore = score;
-        bestMatch = r;
+  // Call /ai/generate with 1 automatic retry + error logging (no fake fallback template)
+  const callGenerateWithRetry = async (payload) => {
+    let lastError;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const res = await API.post("/ai/generate", payload, { timeout: 35000 });
+        console.log(`[AI][Attempt ${attempt}] Raw response:`, res.data);
+        if (res.data && res.data.name) {
+          return res.data;
+        }
+        throw new Error("Empty or invalid recipe response");
+      } catch (err) {
+        lastError = err;
+        console.error(
+          `[AI][Attempt ${attempt}] Failed:`,
+          err?.response?.status,
+          err?.response?.data || err?.message
+        );
       }
     }
-
-    if (bestMatch && (bestScore >= 50 || targetCuisine === "indian")) {
-      return {
-        ...bestMatch,
-        _id: `ai-local-${Date.now()}`,
-        id: `ai-local-${Date.now()}`,
-        isAI: true,
-        cuisine: cuisine || bestMatch.cuisine,
-      };
-    }
-
-    const filteredIngs = isJain
-      ? ingredients.filter(
-          (i) => !["onion", "onions", "garlic", "potato", "potatoes"].includes(i.toLowerCase())
-        )
-      : ingredients;
-    const finalIngs = filteredIngs.length > 0 ? filteredIngs : ["Paneer", "Tomatoes"];
-    const joinedQuery = finalIngs.join(" ").toLowerCase();
-
-    // Realistic dish-specific templates for popular quick dishes when offline
-    if (joinedQuery.includes("maggi") || joinedQuery.includes("noodle")) {
-      const hasCheese = joinedQuery.includes("cheese");
-      const title = hasCheese ? "Creamy Street-Style Cheese Maggi" : "Masala Veg Maggi";
-      return {
-        _id: `ai-local-${Date.now()}`,
-        id: `ai-local-${Date.now()}`,
-        name: title,
-        region: "Pan-Indian",
-        cuisine: "Street Food",
-        time: "10 mins",
-        difficulty: "Easy",
-        diet: targetDiet,
-        isAI: true,
-        description: hasCheese
-          ? "Hot, slurpy masala Maggi noodles loaded with melted cheddar/mozzarella cheese, butter, and sweet corn."
-          : "Classic steaming hot Maggi noodles tossed with sautéed veggies, butter, and aromatic tastemaker masala.",
-        ingredients: [
-          { name: "Maggi instant noodles", quantity: "1 pack" },
-          { name: "Maggi Tastemaker masala", quantity: "1 sachet" },
-          ...(hasCheese ? [{ name: "Grated cheese or cheese slice", quantity: "1/3 cup" }] : []),
-          { name: "Butter", quantity: "1 tbsp" },
-          { name: "Finely chopped capsicum & sweet corn", quantity: "1/3 cup" },
-          { name: "Water", quantity: "1.5 cups" },
-        ],
-        steps: [
-          "Heat butter in a pan on medium flame and sauté finely chopped capsicum and sweet corn for 1–2 minutes.",
-          "Pour in 1.5 cups of water and bring it to a gentle boil.",
-          "Break the Maggi noodle cake into the boiling water and stir in the Tastemaker masala.",
-          "Cook for 2–3 minutes, stirring occasionally, until the noodles are tender and saucy.",
-          ...(hasCheese
-            ? ["Lower the flame, fold in grated cheese or place a cheese slice on top, cover for 1 minute until melted, and serve hot."]
-            : ["Garnish with fresh coriander or chili flakes and serve piping hot."]),
-        ],
-        tags: ["Street Food", "Quick Meals", "Snacks", "Veg", "AI Crafted"],
-      };
-    }
-
-    if (joinedQuery.includes("pasta") || joinedQuery.includes("macaroni")) {
-      return {
-        _id: `ai-local-${Date.now()}`,
-        id: `ai-local-${Date.now()}`,
-        name: joinedQuery.includes("cheese") ? "Creamy Cheesy Masala Pasta" : "Veg Masala Pasta",
-        region: "Indo-Italian",
-        cuisine: "Italian",
-        time: "20 mins",
-        difficulty: "Easy",
-        diet: targetDiet,
-        isAI: true,
-        description: "Al dente pasta tossed in a rich, savory tomato-herb butter sauce with sautéed vegetables and melted cheese.",
-        ingredients: [
-          { name: "Penne or macaroni pasta", quantity: "1.5 cups" },
-          { name: "Tomato puree & chili flakes", quantity: "1 cup" },
-          { name: "Capsicum & sweet corn, diced", quantity: "1/2 cup" },
-          { name: "Butter & grated cheese", quantity: "2 tbsp" },
-          { name: "Oregano & black pepper", quantity: "1 tsp" },
-        ],
-        steps: [
-          "Boil pasta in salted water for 8–10 minutes until al dente, then drain and reserve 1/4 cup pasta water.",
-          "Melt butter in a pan and sauté diced capsicum and sweet corn for 2 minutes.",
-          "Add tomato puree, oregano, chili flakes, and salt; simmer for 3–4 minutes.",
-          "Toss in the boiled pasta with a splash of pasta water, melt grated cheese on top, and serve hot.",
-        ],
-        tags: ["Italian", "Quick Meals", "Snacks", "Veg", "AI Crafted"],
-      };
-    }
-
-    const mainItem = finalIngs[0] || "Vegetables";
-    const styleFlavors = {
-      bengali: "panch phoron, mustard oil & ginger",
-      gujarati: "mustard seeds, curry leaves, sesame & jaggery",
-      mughlai: "cashew cream, saffron, cardamom & kewra",
-      "south indian": "curry leaves, mustard seeds & fresh coconut",
-      "north indian": "cumin, kasuri methi & garam masala",
-    };
-    const aromatics = styleFlavors[targetCuisine] || "cumin, turmeric & garam masala";
-
-    return {
-      _id: `ai-local-${Date.now()}`,
-      id: `ai-local-${Date.now()}`,
-      name: `${cuisine} Style ${mainItem} Special`,
-      region: cuisine === "Bengali" ? "West Bengal" : cuisine === "Gujarati" ? "Gujarat" : cuisine,
-      cuisine: cuisine || "Indian",
-      time: timeLimit || "30 mins",
-      difficulty: "Easy",
-      diet: targetDiet,
-      isAI: true,
-      description: `An authentic ${diet.toLowerCase()} ${cuisine} dish crafted with ${finalIngs.join(", ")} and tempered with ${aromatics}.`,
-      ingredients: [
-        ...finalIngs.map((item) => ({ name: item, quantity: "as needed" })),
-        { name: `Aromatics (${aromatics})`, quantity: "1 tbsp" },
-        { name: "Cooking oil or butter", quantity: "2 tbsp" },
-      ],
-      steps: [
-        `Prepare and measure ${finalIngs.join(", ")} (wash and dice any fresh vegetables, and keep dairy/spices ready).`,
-        `Heat 2 tbsp oil or butter in a pan and temper with ${aromatics} until fragrant.`,
-        `Add the prepared ${finalIngs.join(", ")}, season with turmeric and salt, and cook on medium heat for 6–8 minutes.`,
-        "Cover and simmer gently for 5–8 minutes until tender and flavors come together.",
-        "Garnish with fresh coriander and serve hot.",
-      ],
-      tags: [cuisine, diet, "Veg", "AI Crafted"],
-    };
+    throw lastError || new Error("Couldn't generate recipe, please try again");
   };
 
-  // Generate Recipe via /ai/generate (with offline Chef Mitra fallback)
+  // Generate Recipe via /ai/generate
   const handleGenerateRecipe = async () => {
     if (selectedIngredients.length === 0) {
       showError(null, "Please select or add at least one ingredient");
@@ -331,39 +230,25 @@ export default function GenerateRecipe({ navigation }) {
     };
 
     try {
-      let rawRecipe;
-      let usedOfflineFallback = false;
-
-      try {
-        const res = await API.post("/ai/generate", payload, { timeout: 25000 });
-        rawRecipe = res.data;
-      } catch {
-        rawRecipe = buildOfflineChefRecipe(
-          selectedIngredients,
-          selectedCuisine,
-          selectedDiet,
-          selectedTime
-        );
-        usedOfflineFallback = true;
-      }
-
+      const rawRecipe = await callGenerateWithRetry(payload);
       const savedRecipe = (await addAIRecipe(rawRecipe)) || rawRecipe;
       setGeneratedRecipe(savedRecipe);
-      showSuccess(
-        usedOfflineFallback
-          ? "Crafted with Chef Mitra Offline Mode ✨"
-          : "AI Recipe crafted & saved to cache! ✨"
-      );
+      showSuccess("AI Recipe crafted & saved! ✨");
 
       const userId = user?.profile?.userId || user?._id || "guest";
-      const recipeMsg = { role: "assistant", type: "recipe", recipe: savedRecipe };
+      const recipeMsg = {
+        role: "assistant",
+        type: "recipe",
+        recipe: savedRecipe,
+        createdAt: new Date().toISOString(),
+      };
       setMessages((prev) => {
         const updated = [...prev, recipeMsg];
         saveChatHistory(userId, updated);
         return updated;
       });
     } catch (err) {
-      showError(err, "Failed to generate recipe with AI");
+      showError(null, "Couldn't generate recipe, please try again");
     } finally {
       setGenerating(false);
     }
@@ -390,7 +275,7 @@ export default function GenerateRecipe({ navigation }) {
     if (!chatInput.trim() || chatLoading) return;
 
     const userInput = chatInput.trim();
-    const userMsg = { role: "user", text: userInput };
+    const userMsg = { role: "user", text: userInput, createdAt: new Date().toISOString() };
     const userId = user?.profile?.userId || user?._id || "guest";
 
     setMessages((prev) => {
@@ -434,52 +319,53 @@ export default function GenerateRecipe({ navigation }) {
           timeLimit: selectedTime || "30 minutes",
         };
 
-        let rawRecipe;
         try {
-          const res = await API.post("/ai/generate", payload, { timeout: 35000 });
-          rawRecipe = res.data;
-        } catch {
-          rawRecipe = buildOfflineChefRecipe(
-            payload.ingredients,
-            selectedCuisine,
-            selectedDiet,
-            selectedTime
-          );
+          const rawRecipe = await callGenerateWithRetry(payload);
+          const savedRecipe = (await addAIRecipe(rawRecipe)) || rawRecipe;
+          setMessages((prev) => {
+            const updated = [
+              ...prev,
+              {
+                role: "assistant",
+                type: "recipe",
+                recipe: savedRecipe,
+                createdAt: new Date().toISOString(),
+              },
+            ];
+            saveChatHistory(userId, updated);
+            return updated;
+          });
+        } catch (err) {
+          setMessages((prev) => {
+            const updated = [
+              ...prev,
+              {
+                role: "assistant",
+                text: "Couldn't generate recipe, please try again.",
+                createdAt: new Date().toISOString(),
+              },
+            ];
+            saveChatHistory(userId, updated);
+            return updated;
+          });
         }
-
-        const savedRecipe = (await addAIRecipe(rawRecipe)) || rawRecipe;
-        setMessages((prev) => {
-          const updated = [...prev, { role: "assistant", type: "recipe", recipe: savedRecipe }];
-          saveChatHistory(userId, updated);
-          return updated;
-        });
       } else {
         let reply;
         try {
           const res = await API.post("/chat/ask", { message: userInput }, { timeout: 30000 });
           reply = res.data?.reply;
-        } catch {
-          if (isGreeting) {
-            reply =
-              "👋 Namaste! How can I help in the kitchen today? Ask me for any dish (like 'Paneer Butter Masala' or 'Maggi recipe') or list your ingredients separated by commas!";
-          } else {
-            const matched =
-              qLower.length >= 3
-                ? (recipes || []).find(
-                    (r) =>
-                      r.name?.toLowerCase().includes(qLower) ||
-                      r.cuisine?.toLowerCase().includes(qLower) ||
-                      r.tags?.some((t) => qLower.includes(t.toLowerCase()))
-                  )
-                : null;
-            reply = matched
-              ? `👨‍🍳 Chef Mitra: Here's a great match — ${matched.name} (${matched.time || "25 mins"}, ${matched.cuisine}).\n\n${matched.description || ""}\n\nKey ingredients: ${(matched.ingredients || []).slice(0, 4).map((i) => i.name).join(", ")}.`
-              : `👨‍🍳 Chef Mitra: I couldn't reach the live AI server just now, but you can ask for any dish like "Maggi recipe" or switch to AI Kitchen Studio above to craft a full recipe!`;
-          }
+        } catch (err) {
+          console.error("[Chat][Error]", err?.response?.status, err?.response?.data || err?.message);
+          reply = isGreeting
+            ? "👋 Namaste! I'm Chef Mitra. Ask me for any recipe (like 'Cheese maggi' or 'Paneer tikka') or any cooking question!"
+            : "Couldn't reach Chef Mitra right now, please try again.";
         }
 
         setMessages((prev) => {
-          const updated = [...prev, { role: "assistant", text: reply }];
+          const updated = [
+            ...prev,
+            { role: "assistant", text: reply, createdAt: new Date().toISOString() },
+          ];
           saveChatHistory(userId, updated);
           return updated;
         });
@@ -729,7 +615,7 @@ export default function GenerateRecipe({ navigation }) {
                 onOpenDetails={() => {
                   const id = generatedRecipe._id || generatedRecipe.id;
                   if (id) {
-                    navigation.navigate("RecipeDetails", { recipeId: id });
+                    navigation.navigate("RecipeDetails", { recipeId: id, recipe: generatedRecipe });
                   }
                 }}
               />
@@ -737,39 +623,80 @@ export default function GenerateRecipe({ navigation }) {
           )}
         </ScrollView>
       ) : (
-        /* Mode 2: Chef Mitra AI Chat (Preserves chat history & ask) */
+        /* Mode 2: Chef Mitra AI Chat (Preserves chat history & day filter) */
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           keyboardVerticalOffset={Platform.OS === "android" ? 10 : 0}
         >
           <View style={{ flex: 1 }}>
+            {/* Day-by-Day History Filter Bar */}
+            <View style={styles.historyBar}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.historyScroll}
+              >
+                {dayTabs.map((day) => {
+                  const active = selectedDay === day;
+                  return (
+                    <TouchableOpacity
+                      key={day}
+                      style={[styles.historyChip, active && styles.historyChipActive]}
+                      onPress={() => setSelectedDay(day)}
+                    >
+                      <Text style={[styles.historyChipText, active && styles.historyChipTextActive]}>
+                        {day}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+              <TouchableOpacity style={styles.clearChatBtn} onPress={handleClearChat}>
+                <Ionicons name="trash-outline" size={14} color={theme.colors.error} />
+                <Text style={styles.clearChatText}>Clear</Text>
+              </TouchableOpacity>
+            </View>
+
             <FlatList
               ref={chatListRef}
-              data={messages}
+              data={displayedMessages}
               keyExtractor={(_, index) => index.toString()}
               contentContainerStyle={styles.chatListContainer}
               onContentSizeChange={() => chatListRef.current?.scrollToEnd({ animated: true })}
-              renderItem={({ item }) => (
-                <ChatBubble
-                  role={item.role}
-                  text={item.text}
-                  type={item.type}
-                  recipe={item.recipe}
-                >
-                  {item.type === "recipe" && (
-                    <RecipeDetailCard
+              renderItem={({ item, index }) => {
+                const dayLabel = getDayKey(item.createdAt);
+                const prevDayLabel = index > 0 ? getDayKey(displayedMessages[index - 1].createdAt) : null;
+                const showDayHeader = selectedDay === "All" && dayLabel !== prevDayLabel;
+                return (
+                  <View>
+                    {showDayHeader && (
+                      <View style={styles.dayDivider}>
+                        <Text style={styles.dayDividerText}>{dayLabel}</Text>
+                      </View>
+                    )}
+                    <ChatBubble
+                      role={item.role}
+                      text={item.text}
+                      type={item.type}
                       recipe={item.recipe}
-                      onOpenDetails={() => {
-                        const id = item.recipe._id || item.recipe.id;
-                        if (id) {
-                          navigation.navigate("RecipeDetails", { recipeId: id });
-                        }
-                      }}
-                    />
-                  )}
-                </ChatBubble>
-              )}
+                      timestamp={formatMsgTime(item.createdAt)}
+                    >
+                      {item.type === "recipe" && (
+                        <RecipeDetailCard
+                          recipe={item.recipe}
+                          onOpenDetails={() => {
+                            const id = item.recipe?._id || item.recipe?.id;
+                            if (id) {
+                              navigation.navigate("RecipeDetails", { recipeId: id, recipe: item.recipe });
+                            }
+                          }}
+                        />
+                      )}
+                    </ChatBubble>
+                  </View>
+                );
+              }}
               ListFooterComponent={
                 chatLoading ? (
                   <View style={styles.chatBotLoading}>
@@ -1107,6 +1034,67 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.sm,
     flexGrow: 1,
+  },
+  historyBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: theme.spacing.md,
+    paddingBottom: 8,
+    gap: 8,
+  },
+  historyScroll: {
+    gap: 6,
+    alignItems: "center",
+  },
+  historyChip: {
+    backgroundColor: theme.colors.card,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: theme.borderRadius.full,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  historyChipActive: {
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary,
+  },
+  historyChipText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: theme.colors.text.secondary,
+  },
+  historyChipTextActive: {
+    color: "#FFFFFF",
+    fontWeight: "700",
+  },
+  clearChatBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FEE2E2",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.borderRadius.full,
+    gap: 4,
+  },
+  clearChatText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: theme.colors.error,
+  },
+  dayDivider: {
+    alignSelf: "center",
+    backgroundColor: theme.colors.surfaceMuted,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: theme.borderRadius.full,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    marginVertical: 8,
+  },
+  dayDividerText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: theme.colors.text.secondary,
   },
   chatBotLoading: {
     paddingHorizontal: 16,
