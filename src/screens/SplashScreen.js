@@ -22,7 +22,7 @@ export default function SplashScreen({ navigation }) {
     ]).start();
 
     const timer = setTimeout(() => {
-      navigation.replace("AuthLoading");
+      navigation.replace("Main");
     }, 2200);
 
     return () => clearTimeout(timer);

@@ -19,8 +19,6 @@ import { Ionicons } from "@expo/vector-icons";
 import RecipeCard from "../components/RecipeCard";
 import RecipeHeroCard from "../components/RecipeHeroCard";
 import RecipeCompactCard from "../components/RecipeCompactCard";
-import SwipeRecipeDeck from "../components/SwipeRecipeDeck";
-import AnimatedSegmentedControl from "../components/AnimatedSegmentedControl";
 import { HomeSkeleton } from "../components/SkeletonLoader";
 import { FavoritesContext } from "../context/FavoritesContext";
 import { RecipesContext } from "../context/RecipesContext";
@@ -64,11 +62,10 @@ export default function Home({ navigation }) {
     refreshRecipes,
   } = useContext(RecipesContext);
 
-  const { favorites, toggleFavorite, addFavorite } = useContext(FavoritesContext);
+  const { favorites, toggleFavorite } = useContext(FavoritesContext);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
-  const [viewMode, setViewMode] = useState("feed"); // 'feed' | 'swipe'
   const [userName, setUserName] = useState("Chef");
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -109,9 +106,11 @@ export default function Home({ navigation }) {
     }
   }, [loading, fadeAnim]);
 
-  const handleModeChange = (mode) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setViewMode(mode);
+  const handleSurpriseMe = () => {
+    const pool = filteredRecipes.length > 0 ? filteredRecipes : recipes;
+    if (!pool.length) return;
+    const randomRecipe = pool[Math.floor(Math.random() * pool.length)];
+    openRecipe(randomRecipe);
   };
 
   const handleCategorySelect = (catId) => {
@@ -232,57 +231,28 @@ export default function Home({ navigation }) {
         )}
       </View>
 
-      {/* Slice-style Mode Switcher: Feed vs Bumble Crave Swipe */}
-      {searchQuery === "" && (
-        <View style={styles.modeSwitcherWrap}>
-          <AnimatedSegmentedControl
-            selectedValue={viewMode}
-            onSelect={handleModeChange}
-            options={[
-              { label: "🍽️  Chef Feed", value: "feed" },
-              { label: "🔥  Crave Swipe", value: "swipe" },
-            ]}
-          />
-        </View>
-      )}
-
-      {/* SWIPE MODE (Bumble-style Interactive Card Deck) */}
-      {searchQuery === "" && viewMode === "swipe" && (
-        <View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.categoriesScroll}
-          >
-            {CATEGORIES.map((cat) => {
-              const isSelected = selectedCategory === cat.id;
-              return (
-                <TouchableOpacity
-                  key={cat.id}
-                  style={[styles.categoryChip, isSelected && styles.activeCategoryChip]}
-                  onPress={() => handleCategorySelect(cat.id)}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.categoryEmoji}>{cat.emoji}</Text>
-                  <Text style={[styles.categoryText, isSelected && styles.activeCategoryText]}>
-                    {cat.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-
-          <SwipeRecipeDeck
-            recipes={filteredRecipes}
-            favorites={favorites}
-            onLike={(recipe) => addFavorite(recipe._id || recipe.id)}
-            onOpenRecipe={openRecipe}
-          />
-        </View>
+      {/* Surprise Me! Quick Action Banner */}
+      {searchQuery === "" && recipes.length > 0 && (
+        <TouchableOpacity
+          style={styles.surpriseBanner}
+          onPress={handleSurpriseMe}
+          activeOpacity={0.88}
+        >
+          <View style={styles.surpriseLeft}>
+            <Text style={styles.surpriseEmoji}>🎲</Text>
+            <View>
+              <Text style={styles.surpriseTitle}>Not sure what to cook?</Text>
+              <Text style={styles.surpriseSub}>Tap for a random vegetarian dish</Text>
+            </View>
+          </View>
+          <View style={styles.surprisePill}>
+            <Text style={styles.surprisePillText}>Surprise Me</Text>
+          </View>
+        </TouchableOpacity>
       )}
 
       {/* FEED MODE */}
-      {searchQuery === "" && viewMode === "feed" && (
+      {searchQuery === "" && (
         <>
           {/* 1. Featured / Hero Recipe */}
           {heroRecipe && (
@@ -484,7 +454,7 @@ export default function Home({ navigation }) {
     );
   }
 
-  const listData = viewMode === "swipe" && searchQuery === "" ? [] : filteredRecipes;
+  const listData = filteredRecipes;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -513,8 +483,7 @@ export default function Home({ navigation }) {
             />
           )}
           ListEmptyComponent={
-            viewMode === "swipe" && searchQuery === "" ? null : (
-              <View style={styles.emptyContainer}>
+            <View style={styles.emptyContainer}>
                 <Ionicons name="restaurant-outline" size={54} color={theme.colors.text.light} />
                 <Text style={styles.emptyTitle}>No recipes found</Text>
                 <Text style={styles.emptyText}>
@@ -530,7 +499,6 @@ export default function Home({ navigation }) {
                   <Text style={styles.resetBtnText}>View All Recipes</Text>
                 </TouchableOpacity>
               </View>
-            )
           }
         />
       </Animated.View>
@@ -648,10 +616,50 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.fontSizes.md,
     color: theme.colors.text.primary,
   },
-  modeSwitcherWrap: {
+  surpriseBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: theme.colors.card,
     marginHorizontal: theme.spacing.md,
     marginTop: 4,
     marginBottom: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: theme.borderRadius.xl,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    ...theme.shadows.subtle,
+  },
+  surpriseLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flex: 1,
+  },
+  surpriseEmoji: {
+    fontSize: 24,
+  },
+  surpriseTitle: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: theme.colors.text.primary,
+  },
+  surpriseSub: {
+    fontSize: 11,
+    color: theme.colors.text.secondary,
+    marginTop: 1,
+  },
+  surprisePill: {
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: theme.borderRadius.full,
+  },
+  surprisePillText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
   },
   sectionHeaderRow: {
     flexDirection: "row",

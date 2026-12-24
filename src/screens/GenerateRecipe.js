@@ -14,12 +14,21 @@ import {
   StatusBar,
   ActivityIndicator,
   LayoutAnimation,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
 import { API } from "../api/api";
 import { RecipesContext } from "../context/RecipesContext";
-import { getUserSession, getChatHistory, saveChatHistory, clearChatHistory } from "../storage/storage";
+import {
+  getUserSession,
+  getChatHistory,
+  saveChatHistory,
+  clearChatHistory,
+  getScannedIngredients,
+  saveScannedIngredients,
+} from "../storage/storage";
 import { theme } from "../theme/theme";
 import { showError, showSuccess } from "../utils/errorHandler";
 import ChatBubble from "../components/ChatBubble";
@@ -71,13 +80,22 @@ export default function GenerateRecipe({ navigation }) {
   const [selectedCuisine, setSelectedCuisine] = useState("Indian");
   const [selectedDiet, setSelectedDiet] = useState("Vegetarian");
   const [selectedTime, setSelectedTime] = useState("30 mins");
+  const [servings, setServings] = useState(2);
   const [generating, setGenerating] = useState(false);
+  const [loadingHint, setLoadingHint] = useState("Chef Mitra is crafting your recipe...");
+  const [studioError, setStudioError] = useState(null);
   const [generatedRecipe, setGeneratedRecipe] = useState(null);
+  const [scanning, setScanning] = useState(false);
+  const [scannedPhotoUri, setScannedPhotoUri] = useState(null);
+  const [scanError, setScanError] = useState(null);
+  const [suggestedDishes, setSuggestedDishes] = useState([]);
+  const [cachedScanIngredients, setCachedScanIngredients] = useState([]);
 
   // Chat State
   const [messages, setMessages] = useState([]);
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
+  const [lastFailedChat, setLastFailedChat] = useState(null);
   const [selectedDay, setSelectedDay] = useState("All");
 
   const dot = useRef(new Animated.Value(0)).current;
@@ -86,6 +104,10 @@ export default function GenerateRecipe({ navigation }) {
 
   useEffect(() => {
     loadUserAndChat();
+    getScannedIngredients().then((saved) => {
+      if (saved?.ingredients?.length) setCachedScanIngredients(saved.ingredients);
+      if (saved?.suggestedDishes?.length) setSuggestedDishes(saved.suggestedDishes);
+    });
   }, []);
 
   const loadUserAndChat = async () => {
@@ -188,6 +210,105 @@ export default function GenerateRecipe({ navigation }) {
     setCustomIngredient("");
   };
 
+  // Match existing recipes in catalog by selected ingredients
+  const matchingRecipes = useMemo(() => {
+    if (!selectedIngredients.length || !recipes?.length) return [];
+    const lowerSel = selectedIngredients.map((s) => s.toLowerCase().trim());
+    return recipes
+      .map((r) => {
+        const ingText = (r.ingredients || [])
+          .map((i) => (typeof i === "string" ? i : i?.name || ""))
+          .join(" ")
+          .toLowerCase();
+        const hits = lowerSel.filter((sel) => ingText.includes(sel)).length;
+        return { recipe: r, hits };
+      })
+      .filter((x) => x.hits > 0)
+      .sort((a, b) => b.hits - a.hits)
+      .slice(0, 6);
+  }, [recipes, selectedIngredients]);
+
+  // Camera / Gallery ingredient scan via /ai/scan-ingredients
+  const handleScanPhoto = async (useCamera = true) => {
+    try {
+      setScanError(null);
+      if (useCamera) {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          showError(null, "Camera permission is required to scan ingredients.");
+          return;
+        }
+      } else {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          showError(null, "Photo library permission is required to pick an image.");
+          return;
+        }
+      }
+
+      const pickerOptions = {
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        quality: 0.45,
+        base64: true,
+      };
+
+      const result = useCamera
+        ? await ImagePicker.launchCameraAsync(pickerOptions)
+        : await ImagePicker.launchImageLibraryAsync(pickerOptions);
+
+      if (result.canceled || !result.assets?.[0]) return;
+
+      const asset = result.assets[0];
+      setScannedPhotoUri(asset.uri);
+      if (!asset.base64) {
+        setScanError("Could not read image data. Please try another photo.");
+        return;
+      }
+
+      setScanning(true);
+      const res = await API.post(
+        "/ai/scan-ingredients",
+        {
+          imageBase64: asset.base64,
+          mimeType: asset.mimeType || "image/jpeg",
+        },
+        { timeout: 30000 }
+      );
+
+      const detected = res.data?.ingredients || [];
+      const dishes = res.data?.suggestedDishes || [];
+      if (detected.length > 0) {
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        setSelectedIngredients((prev) => {
+          const merged = [...prev];
+          for (const item of detected) {
+            if (!merged.some((m) => m.toLowerCase() === item.toLowerCase())) {
+              merged.push(item);
+            }
+          }
+          return merged;
+        });
+        setSuggestedDishes(dishes);
+        setCachedScanIngredients((prev) => {
+          const merged = [...new Set([...detected, ...prev])].slice(0, 20);
+          saveScannedIngredients({ ingredients: merged, suggestedDishes: dishes });
+          return merged;
+        });
+        showSuccess(`Found ${detected.length} ingredients from your photo! 📷`);
+      } else {
+        setScanError("No ingredients detected clearly. Try a closer, well-lit photo.");
+      }
+    } catch (err) {
+      const msg =
+        err?.response?.data?.error ||
+        "Could not scan photo right now. Check connection or tap ingredients below.";
+      setScanError(msg);
+    } finally {
+      setScanning(false);
+    }
+  };
+
   // Call /ai/generate with 1 automatic retry + error logging (no fake fallback template)
   const callGenerateWithRetry = async (payload) => {
     let lastError;
@@ -220,13 +341,20 @@ export default function GenerateRecipe({ navigation }) {
 
     triggerPulse();
     setGenerating(true);
+    setStudioError(null);
+    setLoadingHint("Chef Mitra is crafting your recipe...");
     setGeneratedRecipe(null);
+
+    const wakeTimer = setTimeout(() => {
+      setLoadingHint("Waking up the AI server (free Render tier can take ~20–30s on first call)...");
+    }, 5000);
 
     const payload = {
       ingredients: selectedIngredients,
       cuisine: selectedCuisine,
       diet: selectedDiet.toLowerCase(),
       timeLimit: selectedTime,
+      servings,
     };
 
     try {
@@ -248,8 +376,10 @@ export default function GenerateRecipe({ navigation }) {
         return updated;
       });
     } catch (err) {
+      setStudioError("Couldn't generate recipe — server may be waking up. Tap Retry to try again.");
       showError(null, "Couldn't generate recipe, please try again");
     } finally {
+      clearTimeout(wakeTimer);
       setGenerating(false);
     }
   };
@@ -271,10 +401,12 @@ export default function GenerateRecipe({ navigation }) {
     dot.stopAnimation();
   };
 
-  const sendChatMessage = async () => {
-    if (!chatInput.trim() || chatLoading) return;
+  const sendChatMessage = async (overrideText) => {
+    const rawText = typeof overrideText === "string" ? overrideText : chatInput;
+    if (!rawText.trim() || chatLoading) return;
 
-    const userInput = chatInput.trim();
+    const userInput = rawText.trim();
+    setLastFailedChat(null);
     const userMsg = { role: "user", text: userInput, createdAt: new Date().toISOString() };
     const userId = user?.profile?.userId || user?._id || "guest";
 
@@ -336,12 +468,13 @@ export default function GenerateRecipe({ navigation }) {
             return updated;
           });
         } catch (err) {
+          setLastFailedChat(userInput);
           setMessages((prev) => {
             const updated = [
               ...prev,
               {
                 role: "assistant",
-                text: "Couldn't generate recipe, please try again.",
+                text: "Couldn't generate recipe — server may be waking up. Tap Retry below.",
                 createdAt: new Date().toISOString(),
               },
             ];
@@ -414,12 +547,122 @@ export default function GenerateRecipe({ navigation }) {
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerBadge}>
-              <Text style={styles.headerBadgeText}>AI POWERED</Text>
+              <Text style={styles.headerBadgeText}>COOK WITH WHAT I HAVE</Text>
             </View>
-            <Text style={styles.title}>Create something delicious ✨</Text>
+            <Text style={styles.title}>Cook with What I Have 🥗</Text>
             <Text style={styles.subtitle}>
-              Tell us what you have, and our AI chef will create a customized Indian recipe.
+              Pick your ingredients, cooking time, and number of people — AI crafts a vegetarian recipe scaled for you.
             </Text>
+          </View>
+
+          {/* Section: Scan Ingredients via Camera or Gallery */}
+          <View style={styles.cardSection}>
+            <View style={styles.sectionHeaderRow}>
+              <Ionicons name="camera-outline" size={18} color={theme.colors.primary} />
+              <Text style={styles.sectionLabel}>Scan Fridge or Ingredients</Text>
+            </View>
+            <Text style={styles.sectionHelper}>
+              Snap a photo of your vegetables or pantry items to auto-detect ingredients
+            </Text>
+
+            <View style={styles.scanBtnRow}>
+              <TouchableOpacity
+                style={styles.scanActionBtn}
+                onPress={() => handleScanPhoto(true)}
+                disabled={scanning}
+              >
+                <Ionicons name="camera" size={18} color="#FFFFFF" />
+                <Text style={styles.scanActionBtnText}>Take Photo</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.scanActionBtn, styles.scanSecondaryBtn]}
+                onPress={() => handleScanPhoto(false)}
+                disabled={scanning}
+              >
+                <Ionicons name="images-outline" size={18} color={theme.colors.primary} />
+                <Text style={[styles.scanActionBtnText, { color: theme.colors.primary }]}>
+                  Gallery
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {scannedPhotoUri && (
+              <View style={styles.scanPreviewRow}>
+                <Image source={{ uri: scannedPhotoUri }} style={styles.scanThumb} />
+                <View style={{ flex: 1 }}>
+                  {scanning ? (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <ActivityIndicator size="small" color={theme.colors.primary} />
+                      <Text style={styles.scanStatusText}>Scanning ingredients with AI...</Text>
+                    </View>
+                  ) : scanError ? (
+                    <Text style={[styles.scanStatusText, { color: theme.colors.error }]}>
+                      {scanError}
+                    </Text>
+                  ) : (
+                    <Text style={[styles.scanStatusText, { color: theme.colors.secondary }]}>
+                      Ingredients added! Tap a matching dish below or generate a custom recipe.
+                    </Text>
+                  )}
+                </View>
+              </View>
+            )}
+
+            {cachedScanIngredients.length > 0 && (
+              <View style={{ marginTop: 10 }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                  <Text style={styles.subMiniLabel}>Saved from Camera Scan (tap to add):</Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setCachedScanIngredients([]);
+                      setSuggestedDishes([]);
+                      saveScannedIngredients({ ingredients: [], suggestedDishes: [] });
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: theme.colors.primary }}>Clear</Text>
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.suggestedWrap}>
+                  {cachedScanIngredients.map((item) => {
+                    const active = selectedIngredients.includes(item);
+                    return (
+                      <TouchableOpacity
+                        key={`scan-${item}`}
+                        style={[styles.suggestChip, active && styles.suggestChipActive]}
+                        onPress={() => toggleIngredient(item)}
+                      >
+                        <Text style={[styles.suggestChipText, active && styles.suggestChipTextActive]}>
+                          {active ? "✓ " : "+ "}
+                          {item}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
+
+            {suggestedDishes.length > 0 && (
+              <View style={{ marginTop: 10 }}>
+                <Text style={styles.subMiniLabel}>AI Dish Ideas from Your Photo:</Text>
+                <View style={styles.suggestedWrap}>
+                  {suggestedDishes.map((dish) => (
+                    <TouchableOpacity
+                      key={dish}
+                      style={styles.dishIdeaPill}
+                      onPress={() => {
+                        setActiveTab("chat");
+                        sendChatMessage(`Recipe for ${dish}`);
+                      }}
+                    >
+                      <Ionicons name="sparkles" size={12} color={theme.colors.ai} />
+                      <Text style={styles.dishIdeaText}>{dish}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            )}
           </View>
 
           {/* Section: Ingredients */}
@@ -581,6 +824,31 @@ export default function GenerateRecipe({ navigation }) {
             </View>
           </View>
 
+          {/* Section: Number of People */}
+          <View style={styles.cardSection}>
+            <View style={styles.servingsRow}>
+              <View style={styles.sectionHeaderRow}>
+                <Ionicons name="people-outline" size={18} color={theme.colors.primary} />
+                <Text style={styles.sectionLabel}>Number of People</Text>
+              </View>
+              <View style={styles.peopleStepper}>
+                <TouchableOpacity
+                  style={styles.peopleBtn}
+                  onPress={() => setServings((s) => Math.max(1, s - 1))}
+                >
+                  <Ionicons name="remove" size={16} color={theme.colors.primary} />
+                </TouchableOpacity>
+                <Text style={styles.peopleCount}>{servings} {servings === 1 ? "person" : "people"}</Text>
+                <TouchableOpacity
+                  style={styles.peopleBtn}
+                  onPress={() => setServings((s) => Math.min(12, s + 1))}
+                >
+                  <Ionicons name="add" size={16} color={theme.colors.primary} />
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+
           {/* Prominent CTA */}
           <Animated.View style={{ transform: [{ scale: pulseAnim }], marginHorizontal: theme.spacing.md, marginTop: 10 }}>
             <TouchableOpacity
@@ -592,16 +860,70 @@ export default function GenerateRecipe({ navigation }) {
               {generating ? (
                 <View style={styles.loadingRow}>
                   <ActivityIndicator color="#FFFFFF" size="small" />
-                  <Text style={styles.generateButtonText}>Crafting Your AI Recipe...</Text>
+                  <Text style={styles.generateButtonText}>Crafting for {servings}...</Text>
                 </View>
               ) : (
                 <View style={styles.ctaRow}>
                   <Ionicons name="sparkles" size={20} color="#FFFFFF" style={{ marginRight: 8 }} />
-                  <Text style={styles.generateButtonText}>Generate Recipe</Text>
+                  <Text style={styles.generateButtonText}>Generate Vegetarian Recipe</Text>
                 </View>
               )}
             </TouchableOpacity>
           </Animated.View>
+
+          {generating && (
+            <View style={styles.coldStartBox}>
+              <Ionicons name="time-outline" size={16} color={theme.colors.primary} />
+              <Text style={styles.coldStartText}>{loadingHint}</Text>
+            </View>
+          )}
+
+          {studioError && !generating && (
+            <View style={styles.errorRetryCard}>
+              <Text style={styles.errorRetryText}>{studioError}</Text>
+              <TouchableOpacity style={styles.retryPillBtn} onPress={handleGenerateRecipe}>
+                <Ionicons name="refresh" size={15} color="#FFFFFF" />
+                <Text style={styles.retryPillText}>Retry</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Matching Dishes You Can Browse & Cook Now */}
+          {matchingRecipes.length > 0 && (
+            <View style={styles.matchesSection}>
+              <Text style={styles.matchesTitle}>
+                🍽️ Dishes You Can Cook ({matchingRecipes.length})
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: theme.spacing.md, gap: 10 }}
+              >
+                {matchingRecipes.map(({ recipe: m, hits }) => (
+                  <TouchableOpacity
+                    key={m._id || m.id}
+                    style={styles.matchCard}
+                    onPress={() =>
+                      navigation.navigate("RecipeDetails", {
+                        recipeId: m._id || m.id,
+                        recipe: m,
+                      })
+                    }
+                  >
+                    <Text style={styles.matchBadge}>
+                      {hits} {hits === 1 ? "ingredient" : "ingredients"} match
+                    </Text>
+                    <Text style={styles.matchName} numberOfLines={2}>
+                      {m.name}
+                    </Text>
+                    <Text style={styles.matchMeta}>
+                      {m.time || "25 mins"} • {m.cuisine || "Indian"}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+          )}
 
           {/* Generated Recipe Preview */}
           {generatedRecipe && (
@@ -720,7 +1042,18 @@ export default function GenerateRecipe({ navigation }) {
                     >
                       ● ● ●
                     </Animated.Text>
+                    <Text style={styles.chatWakeText}>
+                      Chef Mitra is thinking (server may take ~20s to wake on first call)...
+                    </Text>
                   </View>
+                ) : lastFailedChat ? (
+                  <TouchableOpacity
+                    style={styles.chatRetryBtn}
+                    onPress={() => sendChatMessage(lastFailedChat)}
+                  >
+                    <Ionicons name="refresh" size={14} color="#FFFFFF" />
+                    <Text style={styles.chatRetryText}>Retry "{lastFailedChat}"</Text>
+                  </TouchableOpacity>
                 ) : null
               }
             />
@@ -1134,5 +1467,216 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     marginLeft: 8,
+  },
+  servingsRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  peopleStepper: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: theme.colors.surfaceMuted,
+    borderRadius: theme.borderRadius.full,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  peopleBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: theme.colors.card,
+    justifyContent: "center",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  peopleCount: {
+    paddingHorizontal: 12,
+    fontSize: 13,
+    fontWeight: "700",
+    color: theme.colors.text.primary,
+  },
+  coldStartBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: theme.spacing.md,
+    marginTop: 10,
+    padding: 12,
+    borderRadius: theme.borderRadius.lg,
+    backgroundColor: theme.colors.primaryLight,
+    gap: 8,
+  },
+  coldStartText: {
+    flex: 1,
+    fontSize: 12,
+    color: theme.colors.primaryDark,
+    fontWeight: "600",
+  },
+  errorRetryCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginHorizontal: theme.spacing.md,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: theme.borderRadius.lg,
+    backgroundColor: "#FEE2E2",
+    borderWidth: 1,
+    borderColor: "#FCA5A5",
+    gap: 10,
+  },
+  errorRetryText: {
+    flex: 1,
+    fontSize: 12,
+    color: theme.colors.error,
+    fontWeight: "600",
+  },
+  retryPillBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: theme.colors.error,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: theme.borderRadius.full,
+    gap: 4,
+  },
+  retryPillText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  chatWakeText: {
+    fontSize: 11,
+    color: theme.colors.text.muted,
+    marginTop: 4,
+  },
+  chatRetryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: theme.borderRadius.full,
+    marginTop: 8,
+    gap: 6,
+  },
+  chatRetryText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  scanBtnRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 4,
+  },
+  scanActionBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.primary,
+    paddingVertical: 11,
+    borderRadius: theme.borderRadius.lg,
+    gap: 6,
+  },
+  scanSecondaryBtn: {
+    backgroundColor: theme.colors.primaryLight,
+    borderWidth: 1,
+    borderColor: theme.colors.primary,
+  },
+  scanActionBtnText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  scanPreviewRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 12,
+    gap: 10,
+    backgroundColor: theme.colors.surfaceMuted,
+    padding: 8,
+    borderRadius: theme.borderRadius.md,
+  },
+  scanThumb: {
+    width: 52,
+    height: 52,
+    borderRadius: theme.borderRadius.sm,
+  },
+  scanStatusText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: theme.colors.text.secondary,
+  },
+  subMiniLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: theme.colors.text.muted,
+    marginBottom: 6,
+  },
+  suggestedWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  dishIdeaPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: theme.colors.aiLight,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: theme.borderRadius.full,
+    borderWidth: 1,
+    borderColor: theme.colors.aiBorder,
+    gap: 4,
+  },
+  dishIdeaText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: theme.colors.ai,
+  },
+  matchesSection: {
+    marginTop: 18,
+  },
+  matchesTitle: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: theme.colors.text.primary,
+    paddingHorizontal: theme.spacing.md,
+    marginBottom: 8,
+  },
+  matchCard: {
+    width: 175,
+    backgroundColor: theme.colors.card,
+    borderRadius: theme.borderRadius.lg,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    ...theme.shadows.subtle,
+  },
+  matchBadge: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: theme.colors.secondary,
+    backgroundColor: theme.colors.secondaryLight,
+    alignSelf: "flex-start",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: theme.borderRadius.full,
+    marginBottom: 6,
+  },
+  matchName: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: theme.colors.text.primary,
+  },
+  matchMeta: {
+    fontSize: 11,
+    color: theme.colors.text.muted,
+    marginTop: 4,
   },
 });

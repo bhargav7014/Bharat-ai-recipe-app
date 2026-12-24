@@ -13,7 +13,6 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as Updates from "expo-updates";
-import { supabase } from "../api/supabase";
 import {
   getUserSession,
   saveUserSession,
@@ -103,25 +102,23 @@ export default function Profile({ navigation }) {
     }
   };
 
-  const handleLogout = () => {
-    Alert.alert("Confirm Logout", "Are you sure you want to sign out of AI Recipe?", [
+  const handleResetLocalData = () => {
+    Alert.alert("Reset Local Data", "Clear saved chat history, favorites, and cached recipes?", [
       { text: "Cancel", style: "cancel" },
       {
-        text: "Logout",
+        text: "Reset",
         style: "destructive",
         onPress: async () => {
           try {
-            const userId = data?.profile?.userId || data?._id;
-            await supabase.auth.signOut();
-            if (userId) {
-              await clearChatHistory(userId);
-              await clearFavorites(userId);
-            }
+            const userId = data?.profile?.userId || data?._id || "guest";
+            await clearChatHistory(userId);
+            await clearFavorites(userId);
             await clearUserSession();
-            showSuccess("Logged out safely");
-            navigation.replace("Login");
+            await clearCaches();
+            showSuccess("Local data reset cleanly");
+            load();
           } catch (error) {
-            showError(error, "Failed to logout");
+            showError(error, "Failed to reset local data");
           }
         },
       },
@@ -332,11 +329,11 @@ export default function Profile({ navigation }) {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionHeader}>Account</Text>
+          <Text style={styles.sectionHeader}>Device Storage</Text>
           <View style={styles.cardGroup}>
-            <TouchableOpacity style={styles.logoutRow} onPress={handleLogout}>
-              <Ionicons name="log-out-outline" size={22} color={theme.colors.error} />
-              <Text style={styles.logoutText}>Sign Out</Text>
+            <TouchableOpacity style={styles.logoutRow} onPress={handleResetLocalData}>
+              <Ionicons name="refresh-circle-outline" size={22} color={theme.colors.error} />
+              <Text style={styles.logoutText}>Reset Local Data</Text>
             </TouchableOpacity>
           </View>
         </View>

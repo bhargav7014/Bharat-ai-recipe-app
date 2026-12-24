@@ -2,10 +2,6 @@ import React from "react";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
 import SplashScreen from "../screens/SplashScreen";
-import AuthLoading from "../screens/AuthLoading";
-import Login from "../screens/Login";
-import Register from "../screens/Register";
-
 import TabsNavigator from "./TabsNavigator";
 import RecipeDetails from "../components/RecipeDetails";
 
@@ -25,16 +21,6 @@ export default function AppNavigation() {
         component={SplashScreen}
         options={{ animation: "fade" }}
       />
-
-      <Stack.Screen
-        name="AuthLoading"
-        component={AuthLoading}
-        options={{ animation: "fade" }}
-      />
-
-      <Stack.Screen name="Login" component={Login} />
-      <Stack.Screen name="Register" component={Register} />
-
       <Stack.Screen name="Main" component={TabsNavigator} />
       <Stack.Screen
         name="RecipeDetails"

@@ -105,6 +105,7 @@ const CACHE_KEYS = {
   RECENTLY_VIEWED: "cache_recently_viewed_v1",
   RECENT_SEARCHES: "cache_recent_searches_v1",
   COOKED_COUNT: "cache_cooked_count_v1",
+  SCANNED_INGREDIENTS: "cache_scanned_ingredients_v1",
   RECIPE_DETAIL_PREFIX: `cache_recipe_detail_${PROMPT_CACHE_VERSION}_`,
 };
 
@@ -243,6 +244,23 @@ export const getCookedCount = async () => {
     return raw ? parseInt(raw, 10) || 0 : 0;
   } catch (e) {
     return 0;
+  }
+};
+
+export const saveScannedIngredients = async (data) => {
+  try {
+    await AsyncStorage.setItem(CACHE_KEYS.SCANNED_INGREDIENTS, JSON.stringify(data));
+  } catch (e) {
+    console.log("saveScannedIngredients error", e);
+  }
+};
+
+export const getScannedIngredients = async () => {
+  try {
+    const raw = await AsyncStorage.getItem(CACHE_KEYS.SCANNED_INGREDIENTS);
+    return raw ? JSON.parse(raw) : { ingredients: [], suggestedDishes: [] };
+  } catch (e) {
+    return { ingredients: [], suggestedDishes: [] };
   }
 };
 

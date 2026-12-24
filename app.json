@@ -47,6 +47,13 @@
           "image": "./assets/splash.png",
           "imageWidth": 200
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow AI Recipe to access your photos to scan ingredients.",
+          "cameraPermission": "Allow AI Recipe to use your camera to scan ingredients in your kitchen."
+        }
       ]
     ]
   }
