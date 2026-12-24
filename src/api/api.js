@@ -1,7 +1,5 @@
 import axios from "axios";
 import { Platform } from "react-native";
-import { getUserSession } from "../storage/storage";
-import { supabase } from "./supabase";
 
 // 1. Candidate URLs for local server
 const CANDIDATE_LOCAL_URLS = [
@@ -90,28 +88,10 @@ export const checkServerConnectivity = async () => {
 // Initiate server check
 checkServerConnectivity();
 
-// Request interceptor: Attach token & enforce activeBaseURL
+// Request interceptor: Enforce activeBaseURL
 API.interceptors.request.use(async (config) => {
   if (!config.baseURL || UNIQUE_LOCAL_URLS.includes(config.baseURL)) {
     config.baseURL = activeBaseURL;
-  }
-
-  try {
-    const { data } = await supabase.auth.getSession();
-    const token = data?.session?.access_token;
-    if (token) {
-      config.headers.Authorization = "Bearer " + token;
-    } else {
-      const stored = await getUserSession();
-      if (stored?.token) {
-        config.headers.Authorization = "Bearer " + stored.token;
-      }
-    }
-  } catch (e) {
-    const stored = await getUserSession();
-    if (stored?.token) {
-      config.headers.Authorization = "Bearer " + stored.token;
-    }
   }
 
   return config;
@@ -121,7 +101,11 @@ API.interceptors.request.use(async (config) => {
 API.interceptors.response.use(
   (response) => {
     if (response.data && response.data.success === true && response.data.data !== undefined) {
-      return { ...response, data: response.data.data };
+      return {
+        ...response,
+        data: response.data.data,
+        pagination: response.data.pagination || null,
+      };
     }
     return response;
   },

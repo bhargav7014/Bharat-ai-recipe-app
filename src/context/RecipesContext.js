@@ -19,6 +19,7 @@ import {
 
 export const RecipesContext = createContext();
 
+const PAGE_SIZE = 30;
 const getId = (r) => r?._id || r?.id;
 
 const mergeUniqueRecipes = (...lists) => {
@@ -44,8 +45,12 @@ export default function RecipesProvider({ children }) {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [hasMore, setHasMore] = useState(true);
   const [isOfflineMode, setIsOfflineMode] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
+  const loadingMoreRef = React.useRef(false);
 
   const hydrateFromCacheAndFetch = useCallback(async (isManualRefresh = false) => {
     if (isManualRefresh) setRefreshing(true);
@@ -74,14 +79,17 @@ export default function RecipesProvider({ children }) {
         setLoading(false);
       }
 
-      // 2. Network revalidation (Stale-While-Revalidate)
-      const res = await API.get("/recipes");
+      // 2. Network revalidation (Paginated page 1, merged into cache by id so older cached pages are preserved)
+      const res = await API.get("/recipes", { params: { page: 1, limit: PAGE_SIZE } });
       const remoteList = Array.isArray(res.data) ? res.data : [];
 
       if (remoteList.length > 0) {
-        await saveCachedRecipes(remoteList);
-        const merged = mergeUniqueRecipes(cachedAI, remoteList, FALLBACK_RECIPES);
+        const mergedCache = mergeUniqueRecipes(remoteList, cachedList?.data || []);
+        await saveCachedRecipes(mergedCache);
+        const merged = mergeUniqueRecipes(cachedAI, remoteList, cachedList?.data || [], FALLBACK_RECIPES);
         setRecipes(merged);
+        setCurrentPage(1);
+        setHasMore(res.pagination ? Boolean(res.pagination.hasMore) : remoteList.length >= PAGE_SIZE);
         setIsOfflineMode(false);
         setLastSyncedAt(Date.now());
 
@@ -100,6 +108,7 @@ export default function RecipesProvider({ children }) {
         const merged = mergeUniqueRecipes(cachedAI, FALLBACK_RECIPES);
         setRecipes(merged);
         setPopularRecipes(FALLBACK_RECIPES.slice(0, 6));
+        setHasMore(false);
         setIsOfflineMode(true);
       }
     } catch (err) {
@@ -129,6 +138,64 @@ export default function RecipesProvider({ children }) {
   const refreshRecipes = useCallback(() => {
     return hydrateFromCacheAndFetch(true);
   }, [hydrateFromCacheAndFetch]);
+
+  const loadMoreRecipes = useCallback(async () => {
+    if (loadingMoreRef.current || !hasMore || isOfflineMode) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+
+    try {
+      const nextPage = currentPage + 1;
+      const res = await API.get("/recipes", { params: { page: nextPage, limit: PAGE_SIZE } });
+      const nextList = Array.isArray(res.data) ? res.data : [];
+
+      if (nextList.length > 0) {
+        setRecipes((prev) => mergeUniqueRecipes(prev, nextList));
+        const existingCache = await getCachedRecipes();
+        await saveCachedRecipes(mergeUniqueRecipes(existingCache?.data || [], nextList));
+        setCurrentPage(nextPage);
+      }
+
+      setHasMore(res.pagination ? Boolean(res.pagination.hasMore) : nextList.length >= PAGE_SIZE);
+    } catch {
+      // Keep current list on network error
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [currentPage, hasMore, isOfflineMode]);
+
+  const queryServerRecipes = useCallback(async ({ query = "", category = "All", page = 1 } = {}) => {
+    const trimmed = String(query || "").trim();
+    let res;
+    if (trimmed) {
+      res = await API.get("/recipes/search/query", {
+        params: { query: trimmed, page, limit: PAGE_SIZE },
+      });
+    } else if (category && category !== "All") {
+      res = await API.get(`/recipes/category/${encodeURIComponent(category)}`, {
+        params: { page, limit: PAGE_SIZE },
+      });
+    } else {
+      res = await API.get("/recipes", { params: { page, limit: PAGE_SIZE } });
+    }
+
+    const list = Array.isArray(res.data) ? res.data : [];
+    if (list.length > 0) {
+      setRecipes((prev) => mergeUniqueRecipes(prev, list));
+      const existingCache = await getCachedRecipes();
+      await saveCachedRecipes(mergeUniqueRecipes(existingCache?.data || [], list));
+    }
+
+    return {
+      data: list,
+      pagination: res.pagination || {
+        page,
+        limit: PAGE_SIZE,
+        hasMore: list.length >= PAGE_SIZE,
+      },
+    };
+  }, []);
 
   const getRecipeById = useCallback(
     async (recipeId) => {
@@ -216,9 +283,13 @@ export default function RecipesProvider({ children }) {
         cookedCount,
         loading,
         refreshing,
+        loadingMore,
+        hasMore,
         isOfflineMode,
         lastSyncedAt,
         refreshRecipes,
+        loadMoreRecipes,
+        queryServerRecipes,
         getRecipeById,
         addAIRecipe,
         recordView,

@@ -267,14 +267,22 @@ export default function GenerateRecipe({ navigation }) {
       }
 
       setScanning(true);
-      const res = await API.post(
-        "/ai/scan-ingredients",
-        {
-          imageBase64: asset.base64,
-          mimeType: asset.mimeType || "image/jpeg",
-        },
-        { timeout: 30000 }
-      );
+      const wakeTimer = setTimeout(() => {
+        showSuccess("Server is waking up, scanning your photo...");
+      }, 4500);
+      let res;
+      try {
+        res = await API.post(
+          "/ai/scan-ingredients",
+          {
+            imageBase64: asset.base64,
+            mimeType: asset.mimeType || "image/jpeg",
+          },
+          { timeout: 45000 }
+        );
+      } finally {
+        clearTimeout(wakeTimer);
+      }
 
       const detected = res.data?.ingredients || [];
       const dishes = res.data?.suggestedDishes || [];
@@ -312,24 +320,31 @@ export default function GenerateRecipe({ navigation }) {
   // Call /ai/generate with 1 automatic retry + error logging (no fake fallback template)
   const callGenerateWithRetry = async (payload) => {
     let lastError;
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try {
-        const res = await API.post("/ai/generate", payload, { timeout: 35000 });
-        console.log(`[AI][Attempt ${attempt}] Raw response:`, res.data);
-        if (res.data && res.data.name) {
-          return res.data;
+    const wakeTimer = setTimeout(() => {
+      setLoadingHint("Server is waking up, hang tight...");
+    }, 4500);
+    try {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const res = await API.post("/ai/generate", payload, { timeout: 45000 });
+          console.log(`[AI][Attempt ${attempt}] Raw response:`, res.data);
+          if (res.data && res.data.name) {
+            return res.data;
+          }
+          throw new Error("Empty or invalid recipe response");
+        } catch (err) {
+          lastError = err;
+          console.error(
+            `[AI][Attempt ${attempt}] Failed:`,
+            err?.response?.status,
+            err?.response?.data || err?.message
+          );
         }
-        throw new Error("Empty or invalid recipe response");
-      } catch (err) {
-        lastError = err;
-        console.error(
-          `[AI][Attempt ${attempt}] Failed:`,
-          err?.response?.status,
-          err?.response?.data || err?.message
-        );
       }
+      throw lastError || new Error("Couldn't generate recipe, please try again");
+    } finally {
+      clearTimeout(wakeTimer);
     }
-    throw lastError || new Error("Couldn't generate recipe, please try again");
   };
 
   // Generate Recipe via /ai/generate
@@ -484,14 +499,19 @@ export default function GenerateRecipe({ navigation }) {
         }
       } else {
         let reply;
+        const chatWakeTimer = setTimeout(() => {
+          showSuccess("Server is waking up, hang tight...");
+        }, 4500);
         try {
-          const res = await API.post("/chat/ask", { message: userInput }, { timeout: 30000 });
+          const res = await API.post("/chat/ask", { message: userInput }, { timeout: 45000 });
           reply = res.data?.reply;
         } catch (err) {
           console.error("[Chat][Error]", err?.response?.status, err?.response?.data || err?.message);
           reply = isGreeting
             ? "👋 Namaste! I'm Chef Mitra. Ask me for any recipe (like 'Cheese maggi' or 'Paneer tikka') or any cooking question!"
             : "Couldn't reach Chef Mitra right now, please try again.";
+        } finally {
+          clearTimeout(chatWakeTimer);
         }
 
         setMessages((prev) => {

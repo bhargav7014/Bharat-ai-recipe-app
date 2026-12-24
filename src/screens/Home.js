@@ -13,6 +13,7 @@ import {
   RefreshControl,
   Animated,
   LayoutAnimation,
+  ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -58,8 +59,12 @@ export default function Home({ navigation }) {
     recentlyViewed,
     loading,
     refreshing,
+    loadingMore,
+    hasMore,
     isOfflineMode,
     refreshRecipes,
+    loadMoreRecipes,
+    queryServerRecipes,
   } = useContext(RecipesContext);
 
   const { favorites, toggleFavorite } = useContext(FavoritesContext);
@@ -67,6 +72,12 @@ export default function Home({ navigation }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [userName, setUserName] = useState("Chef");
+  const [serverResults, setServerResults] = useState(null);
+  const [serverPage, setServerPage] = useState(1);
+  const [serverHasMore, setServerHasMore] = useState(false);
+  const [loadingServerMore, setLoadingServerMore] = useState(false);
+  const querySeqRef = useRef(0);
+  const loadingServerMoreRef = useRef(false);
 
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
@@ -454,7 +465,77 @@ export default function Home({ navigation }) {
     );
   }
 
-  const listData = filteredRecipes;
+  const isFiltered = Boolean(searchQuery.trim()) || selectedCategory !== "All";
+
+  useEffect(() => {
+    if (!isFiltered) {
+      querySeqRef.current += 1;
+      setServerResults(null);
+      setServerPage(1);
+      setServerHasMore(false);
+      return;
+    }
+
+    const seq = ++querySeqRef.current;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await queryServerRecipes({
+          query: searchQuery.trim(),
+          category: selectedCategory,
+          page: 1,
+        });
+        if (seq !== querySeqRef.current) return;
+        setServerResults(res.data || []);
+        setServerPage(1);
+        setServerHasMore(Boolean(res.pagination?.hasMore));
+      } catch {
+        if (seq !== querySeqRef.current) return;
+        setServerResults(null);
+        setServerHasMore(false);
+      }
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, selectedCategory, isFiltered, queryServerRecipes]);
+
+  const handleLoadMore = async () => {
+    if (!isFiltered) {
+      loadMoreRecipes();
+      return;
+    }
+    if (loadingServerMoreRef.current || !serverHasMore) return;
+    loadingServerMoreRef.current = true;
+    setLoadingServerMore(true);
+    const seq = querySeqRef.current;
+    try {
+      const nextPage = serverPage + 1;
+      const res = await queryServerRecipes({
+        query: searchQuery.trim(),
+        category: selectedCategory,
+        page: nextPage,
+      });
+      if (seq !== querySeqRef.current) return;
+      const nextList = res.data || [];
+      setServerResults((prev) => {
+        const map = new Map();
+        for (const item of [...(prev || []), ...nextList]) {
+          const id = item?._id || item?.id;
+          if (id && !map.has(id)) map.set(id, item);
+        }
+        return Array.from(map.values());
+      });
+      setServerPage(nextPage);
+      setServerHasMore(Boolean(res.pagination?.hasMore));
+    } catch {
+      // keep existing results
+    } finally {
+      loadingServerMoreRef.current = false;
+      setLoadingServerMore(false);
+    }
+  };
+
+  const listData = isFiltered && Array.isArray(serverResults) ? serverResults : filteredRecipes;
+  const isFetchingMore = isFiltered ? loadingServerMore : loadingMore;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -466,6 +547,15 @@ export default function Home({ navigation }) {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: 110 }}
           keyExtractor={(item, index) => String(item._id || item.id || index)}
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            isFetchingMore ? (
+              <View style={{ paddingVertical: 16, alignItems: "center" }}>
+                <ActivityIndicator size="small" color={theme.colors.primary} />
+              </View>
+            ) : null
+          }
           refreshControl={
             <RefreshControl
               refreshing={refreshing}

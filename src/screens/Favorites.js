@@ -1,4 +1,4 @@
-import React, { useContext } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -19,11 +19,34 @@ import { theme } from "../theme/theme";
 
 export default function Favorites({ navigation }) {
   const { favorites, toggleFavorite } = useContext(FavoritesContext);
-  const { recipes, loading, refreshing, refreshRecipes } = useContext(RecipesContext);
+  const { recipes, loading, refreshing, refreshRecipes, getRecipeById } = useContext(RecipesContext);
+  const [resolvedExtras, setResolvedExtras] = useState([]);
 
-  const favoriteRecipes = recipes.filter((item) =>
-    favorites.includes(item._id || item.id)
-  );
+  useEffect(() => {
+    let active = true;
+    const missingIds = favorites.filter(
+      (id) => !recipes.some((r) => (r._id || r.id) === id)
+    );
+    if (missingIds.length === 0) {
+      setResolvedExtras([]);
+      return;
+    }
+    Promise.all(missingIds.map((id) => getRecipeById(id).catch(() => null))).then((items) => {
+      if (active) setResolvedExtras(items.filter(Boolean));
+    });
+    return () => {
+      active = false;
+    };
+  }, [favorites, recipes, getRecipeById]);
+
+  const allKnown = [...recipes, ...resolvedExtras];
+  const seen = new Set();
+  const favoriteRecipes = allKnown.filter((item) => {
+    const id = item?._id || item?.id;
+    if (!id || seen.has(id) || !favorites.includes(id)) return false;
+    seen.add(id);
+    return true;
+  });
 
   const renderHeader = () => (
     <View style={styles.header}>
