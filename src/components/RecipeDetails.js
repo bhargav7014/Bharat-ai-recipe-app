@@ -18,6 +18,7 @@ import { RecipesContext } from "../context/RecipesContext";
 import { theme } from "../theme/theme";
 import { showError, showSuccess } from "../utils/errorHandler";
 import { getRecipeImage } from "../utils/recipeImages";
+import { StateView } from "./StateView";
 
 export default function RecipeDetails({ route, navigation }) {
   const insets = useSafeAreaInsets();
@@ -156,8 +157,11 @@ export default function RecipeDetails({ route, navigation }) {
   if (loading) {
     return (
       <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color={theme.colors.primary} />
-        <Text style={styles.loadingText}>Preparing recipe...</Text>
+        <StateView
+          mode="loading"
+          title="Preparing recipe..."
+          message="Loading ingredients and cooking steps."
+        />
       </View>
     );
   }
@@ -165,11 +169,13 @@ export default function RecipeDetails({ route, navigation }) {
   if (!recipe) {
     return (
       <View style={styles.centerContainer}>
-        <Ionicons name="restaurant-outline" size={48} color={theme.colors.text.muted} />
-        <Text style={styles.notFoundText}>Recipe not found</Text>
-        <TouchableOpacity style={styles.backBtnPill} onPress={() => navigation.goBack()}>
-          <Text style={styles.backBtnText}>Go Back</Text>
-        </TouchableOpacity>
+        <StateView
+          mode="error"
+          title="Recipe not found"
+          message="This recipe may have been removed or isn't cached offline."
+          actionLabel="Go Back"
+          onAction={() => navigation.goBack()}
+        />
       </View>
     );
   }
@@ -369,6 +375,8 @@ export default function RecipeDetails({ route, navigation }) {
 
             <TouchableOpacity
               style={styles.cookModePill}
+              accessibilityRole="button"
+              accessibilityLabel="Start guided cooking mode"
               onPress={() => {
                 setActiveStepIndex(0);
                 setTimerRunning(false);
@@ -909,8 +917,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: theme.colors.primary,
+    minHeight: 44,
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 10,
     borderRadius: theme.borderRadius.full,
     gap: 5,
   },
@@ -956,8 +965,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   stepText: {
-    fontSize: 14,
-    lineHeight: 21,
+    fontSize: theme.typography.fontSizes.md,
+    lineHeight: Math.round(theme.typography.fontSizes.md * 1.65),
     color: theme.colors.text.primary,
   },
   stepTextDone: {
@@ -1065,9 +1074,9 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   modalCloseBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: theme.colors.card,
     alignItems: "center",
     justifyContent: "center",

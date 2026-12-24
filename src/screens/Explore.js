@@ -20,6 +20,7 @@ import { RecipesContext } from "../context/RecipesContext";
 import RecipeCard from "../components/RecipeCard";
 import RecipeCompactCard from "../components/RecipeCompactCard";
 import { RecipeCardSkeleton } from "../components/SkeletonLoader";
+import { StateView, ErrorBanner } from "../components/StateView";
 import { getRecentSearches, saveRecentSearches } from "../storage/storage";
 import { theme } from "../theme/theme";
 
@@ -77,6 +78,9 @@ export default function Explore({ navigation }) {
   const [serverPage, setServerPage] = useState(1);
   const [serverHasMore, setServerHasMore] = useState(false);
   const [loadingServerMore, setLoadingServerMore] = useState(false);
+  const [searchingServer, setSearchingServer] = useState(false);
+  const [serverError, setServerError] = useState(null);
+  const [retryTick, setRetryTick] = useState(0);
   const querySeqRef = useRef(0);
   const loadingServerMoreRef = useRef(false);
 
@@ -151,6 +155,8 @@ export default function Explore({ navigation }) {
           <TouchableOpacity
             style={[styles.toggleBtn, viewMode === "card" && styles.toggleBtnActive]}
             onPress={() => handleSelectViewMode("card")}
+            accessibilityRole="button"
+            accessibilityLabel="Card grid view"
           >
             <Ionicons
               name="grid-outline"
@@ -161,6 +167,8 @@ export default function Explore({ navigation }) {
           <TouchableOpacity
             style={[styles.toggleBtn, viewMode === "compact" && styles.toggleBtnActive]}
             onPress={() => handleSelectViewMode("compact")}
+            accessibilityRole="button"
+            accessibilityLabel="Compact list view"
           >
             <Ionicons
               name="list-outline"
@@ -289,10 +297,14 @@ export default function Explore({ navigation }) {
       setServerResults(null);
       setServerPage(1);
       setServerHasMore(false);
+      setSearchingServer(false);
+      setServerError(null);
       return;
     }
 
     const seq = ++querySeqRef.current;
+    setSearchingServer(true);
+    setServerError(null);
     const timer = setTimeout(async () => {
       try {
         const res = await queryServerRecipes({
@@ -304,15 +316,19 @@ export default function Explore({ navigation }) {
         setServerResults(res.data || []);
         setServerPage(1);
         setServerHasMore(Boolean(res.pagination?.hasMore));
+        setServerError(null);
       } catch {
         if (seq !== querySeqRef.current) return;
         setServerResults(null);
         setServerHasMore(false);
+        setServerError("Couldn't reach server — showing cached recipes.");
+      } finally {
+        if (seq === querySeqRef.current) setSearchingServer(false);
       }
     }, 350);
 
     return () => clearTimeout(timer);
-  }, [searchQuery, selectedTag, isFiltered, queryServerRecipes]);
+  }, [searchQuery, selectedTag, isFiltered, queryServerRecipes, retryTick]);
 
   const handleLoadMore = async () => {
     if (!isFiltered) {
@@ -359,7 +375,17 @@ export default function Explore({ navigation }) {
       <FlatList
         data={displayRecipes}
         keyExtractor={(item, index) => String(item._id || item.id || index)}
-        ListHeaderComponent={renderHeader()}
+        ListHeaderComponent={
+          <>
+            {renderHeader()}
+            {serverError && (
+              <ErrorBanner
+                message={serverError}
+                onRetry={() => setRetryTick((t) => t + 1)}
+              />
+            )}
+          </>
+        }
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 110 }}
         onEndReached={handleLoadMore}
@@ -401,22 +427,25 @@ export default function Explore({ navigation }) {
           )
         }
         ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Ionicons name="search-outline" size={48} color={theme.colors.text.light} />
-            <Text style={styles.emptyTitle}>No matching recipes</Text>
-            <Text style={styles.emptySub}>
-              Try searching for a different ingredient or reset your filters.
-            </Text>
-            <TouchableOpacity
-              style={styles.resetBtn}
-              onPress={() => {
+          searchingServer ? (
+            <StateView
+              mode="loading"
+              title="Searching recipes..."
+              message="Looking up matching dishes in the catalog."
+            />
+          ) : (
+            <StateView
+              mode="empty"
+              icon="search-outline"
+              title="No matching recipes"
+              message="Try searching for a different ingredient or reset your filters."
+              actionLabel="Reset Search"
+              onAction={() => {
                 setSearchQuery("");
                 setSelectedTag("All");
               }}
-            >
-              <Text style={styles.resetBtnText}>Reset Search</Text>
-            </TouchableOpacity>
-          </View>
+            />
+          )
         }
       />
     </SafeAreaView>

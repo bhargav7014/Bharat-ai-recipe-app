@@ -46,6 +46,8 @@ export const theme = {
     success: "#2E7D32",
     warning: "#ED6C02",
     error: "#D32F2F",
+    errorBg: "#FDECEC",
+    errorBorder: "rgba(211, 47, 47, 0.25)",
 
     // Navigation
     tabBar: "#FFFFFF",

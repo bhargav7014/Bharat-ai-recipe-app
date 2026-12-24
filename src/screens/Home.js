@@ -21,6 +21,7 @@ import RecipeCard from "../components/RecipeCard";
 import RecipeHeroCard from "../components/RecipeHeroCard";
 import RecipeCompactCard from "../components/RecipeCompactCard";
 import { HomeSkeleton } from "../components/SkeletonLoader";
+import { StateView, ErrorBanner } from "../components/StateView";
 import { FavoritesContext } from "../context/FavoritesContext";
 import { RecipesContext } from "../context/RecipesContext";
 import { getUserSession } from "../storage/storage";
@@ -76,6 +77,9 @@ export default function Home({ navigation }) {
   const [serverPage, setServerPage] = useState(1);
   const [serverHasMore, setServerHasMore] = useState(false);
   const [loadingServerMore, setLoadingServerMore] = useState(false);
+  const [searchingServer, setSearchingServer] = useState(false);
+  const [serverError, setServerError] = useState(null);
+  const [retryTick, setRetryTick] = useState(0);
   const querySeqRef = useRef(0);
   const loadingServerMoreRef = useRef(false);
 
@@ -473,10 +477,14 @@ export default function Home({ navigation }) {
       setServerResults(null);
       setServerPage(1);
       setServerHasMore(false);
+      setSearchingServer(false);
+      setServerError(null);
       return;
     }
 
     const seq = ++querySeqRef.current;
+    setSearchingServer(true);
+    setServerError(null);
     const timer = setTimeout(async () => {
       try {
         const res = await queryServerRecipes({
@@ -488,15 +496,19 @@ export default function Home({ navigation }) {
         setServerResults(res.data || []);
         setServerPage(1);
         setServerHasMore(Boolean(res.pagination?.hasMore));
+        setServerError(null);
       } catch {
         if (seq !== querySeqRef.current) return;
         setServerResults(null);
         setServerHasMore(false);
+        setServerError("Couldn't reach server — showing cached recipes.");
+      } finally {
+        if (seq === querySeqRef.current) setSearchingServer(false);
       }
     }, 350);
 
     return () => clearTimeout(timer);
-  }, [searchQuery, selectedCategory, isFiltered, queryServerRecipes]);
+  }, [searchQuery, selectedCategory, isFiltered, queryServerRecipes, retryTick]);
 
   const handleLoadMore = async () => {
     if (!isFiltered) {
@@ -543,7 +555,17 @@ export default function Home({ navigation }) {
       <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
         <FlatList
           data={listData}
-          ListHeaderComponent={renderHeader()}
+          ListHeaderComponent={
+            <>
+              {renderHeader()}
+              {serverError && (
+                <ErrorBanner
+                  message={serverError}
+                  onRetry={() => setRetryTick((t) => t + 1)}
+                />
+              )}
+            </>
+          }
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: 110 }}
           keyExtractor={(item, index) => String(item._id || item.id || index)}
@@ -573,22 +595,25 @@ export default function Home({ navigation }) {
             />
           )}
           ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-                <Ionicons name="restaurant-outline" size={54} color={theme.colors.text.light} />
-                <Text style={styles.emptyTitle}>No recipes found</Text>
-                <Text style={styles.emptyText}>
-                  We couldn't find recipes matching your filter. Try exploring other categories!
-                </Text>
-                <TouchableOpacity
-                  style={styles.resetBtn}
-                  onPress={() => {
-                    setSearchQuery("");
-                    setSelectedCategory("All");
-                  }}
-                >
-                  <Text style={styles.resetBtnText}>View All Recipes</Text>
-                </TouchableOpacity>
-              </View>
+            searchingServer ? (
+              <StateView
+                mode="loading"
+                title="Finding recipes..."
+                message="Checking the kitchen catalog for your filter."
+              />
+            ) : (
+              <StateView
+                mode="empty"
+                icon="restaurant-outline"
+                title="No recipes found"
+                message="We couldn't find recipes matching your filter. Try exploring other categories!"
+                actionLabel="View All Recipes"
+                onAction={() => {
+                  setSearchQuery("");
+                  setSelectedCategory("All");
+                }}
+              />
+            )
           }
         />
       </Animated.View>

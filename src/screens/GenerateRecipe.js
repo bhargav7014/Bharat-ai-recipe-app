@@ -587,18 +587,22 @@ export default function GenerateRecipe({ navigation }) {
 
             <View style={styles.scanBtnRow}>
               <TouchableOpacity
-                style={styles.scanActionBtn}
+                style={[styles.scanActionBtn, { minHeight: 44 }]}
                 onPress={() => handleScanPhoto(true)}
                 disabled={scanning}
+                accessibilityRole="button"
+                accessibilityLabel="Take photo of ingredients"
               >
                 <Ionicons name="camera" size={18} color="#FFFFFF" />
                 <Text style={styles.scanActionBtnText}>Take Photo</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.scanActionBtn, styles.scanSecondaryBtn]}
+                style={[styles.scanActionBtn, styles.scanSecondaryBtn, { minHeight: 44 }]}
                 onPress={() => handleScanPhoto(false)}
                 disabled={scanning}
+                accessibilityRole="button"
+                accessibilityLabel="Choose ingredient photo from gallery"
               >
                 <Ionicons name="images-outline" size={18} color={theme.colors.primary} />
                 <Text style={[styles.scanActionBtnText, { color: theme.colors.primary }]}>
